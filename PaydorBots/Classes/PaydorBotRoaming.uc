@@ -160,18 +160,63 @@ function bool SafeLanding(Bots Bot, vector Point)
         && HeadBallZone(FloorProbe.Region.Zone) == None;
 }
 
-function ETerrainMove CheckTerrain(Bots Bot, vector Direction, float Distance, out vector Goal)
+function float DropImpactSpeed(Bots Bot, float Height)
+{
+    local float Gravity, DownwardSpeed;
+    Gravity = FMax(300, -Bot.Region.Zone.ZoneGravity.Z);
+    DownwardSpeed = FMin(0, Bot.Velocity.Z);
+    return Sqrt(DownwardSpeed * DownwardSpeed + 2 * Gravity * FMax(0, Height));
+}
+
+function float DropDamage(float ImpactSpeed)
+{
+    local RB_DeathMatch Deathmatch;
+    local RuneMultiPlayer Multiplayer;
+    local float Scale;
+
+    if (ImpactSpeed >= 2000)
+        return 1000;
+    if (ImpactSpeed < 1100)
+        return 0;
+
+    Deathmatch = RB_DeathMatch(Level.Game);
+    Multiplayer = RuneMultiPlayer(Level.Game);
+    Scale = 1.0;
+    if ((Deathmatch != None && Deathmatch.bHardCoreMode)
+        || (Multiplayer != None && Multiplayer.bHardCoreMode))
+        Scale = 1.5;
+    else if (Deathmatch == None && Multiplayer == None)
+        Scale = FClamp(0.5 + 0.5 * Level.Game.Difficulty, 0.5, 2.0);
+    return Scale * 0.15 * (ImpactSpeed - 1050);
+}
+
+function bool SafeObjectiveDrop(Bots Bot, vector Landing, vector Target)
+{
+    local float Speed;
+    if (VSize(Target - Bot.Location) - VSize(Target - Landing) < 70)
+        return false;
+    if (!Bot.FastTrace(Target, Landing + vect(0,0,20)))
+        return false;
+    Speed = DropImpactSpeed(Bot, Bot.Location.Z - Landing.Z);
+    return Speed < 1925 && DropDamage(Speed + 45) + 4 < Bot.Health;
+}
+
+function ETerrainMove CheckTerrain(Bots Bot, vector Direction, float Distance, out vector Goal,
+    optional bool bObjective, optional vector Target)
 {
     local vector Top, Floor, HitNormal, NearEdge, Apex, Middle;
-    local float Rise;
+    local float Rise, TraceDepth;
 
+    TraceDepth = 320;
+    if (bObjective)
+        TraceDepth = 1800;
     Top = Bot.Location + Direction * Distance;
     Top.Z += 104;
-    if (Bot.Trace(Floor, HitNormal, Top - vect(0,0,320), Top, false) == None || HitNormal.Z < 0.72)
+    if (Bot.Trace(Floor, HitNormal, Top - vect(0,0,1) * TraceDepth, Top, false) == None || HitNormal.Z < 0.72)
         return TM_None;
     Goal = Floor + vect(0,0,1) * (Bot.CollisionHeight + 3);
     Rise = Goal.Z - Bot.Location.Z;
-    if (Rise > 108 || Rise < -168)
+    if (Rise > 108 || (Rise < -168 && (!bObjective || !SafeObjectiveDrop(Bot, Goal, Target))))
         return TM_None;
     if (!ClearBody(Bot, Goal, Goal + vect(0,0,12)))
         return TM_None;
@@ -222,6 +267,9 @@ function StartTerrain(Bots Bot, out BotTrail Trail, ETerrainMove Kind, vector Go
     Bot.bCanGrabEdges = false;
     if (Kind == TM_Drop)
     {
+        Gravity = FMax(300, -Bot.Region.Zone.ZoneGravity.Z);
+        Duration = Sqrt(2 * FMax(0, Bot.Location.Z - Goal.Z) / Gravity);
+        Trail.TerrainUntil = Level.TimeSeconds + FMax(1.65, Duration + 1.15);
         MoveAlong(Bot, Goal);
         Bot.bAvoidLedges = false;
         Bot.bStopAtLedges = false;
@@ -253,6 +301,23 @@ function StartTerrain(Bots Bot, out BotTrail Trail, ETerrainMove Kind, vector Go
     Bot.PlayJumping(0.05);
 }
 
+function SteerDrop(Bots Bot, vector Goal)
+{
+    local vector Delta, Horizontal;
+    local float Gravity, TimeLeft, Speed;
+
+    Delta = Goal - Bot.Location;
+    Gravity = FMax(300, -Bot.Region.Zone.ZoneGravity.Z);
+    TimeLeft = (DropImpactSpeed(Bot, -Delta.Z) + FMin(0, Bot.Velocity.Z)) / Gravity;
+    Delta.Z = 0;
+    Horizontal = Delta / FMax(0.18, TimeLeft);
+    Speed = VSize(Horizontal);
+    if (Speed > Bot.GroundSpeed)
+        Horizontal = Normal(Horizontal) * Bot.GroundSpeed;
+    Bot.Velocity.X = Horizontal.X;
+    Bot.Velocity.Y = Horizontal.Y;
+}
+
 function bool HandleTerrain(Bots Bot, out BotTrail Trail)
 {
     local vector Step;
@@ -260,6 +325,8 @@ function bool HandleTerrain(Bots Bot, out BotTrail Trail)
         return false;
     if (Level.TimeSeconds < Trail.TerrainUntil)
     {
+        if (Trail.Terrain == TM_Drop && Bot.Physics == PHYS_Falling && Bot.Location.Z >= Trail.Landing.Z)
+            SteerDrop(Bot, Trail.Landing);
         if (Trail.Terrain == TM_Climb && Bot.Physics == PHYS_Falling && Bot.Velocity.Z > 0
             && Bot.Location.Z > Trail.Landing.Z + 3)
         {
@@ -335,10 +402,12 @@ function bool FindTerrainRoute(Bots Bot, out BotTrail Trail, bool bObjective, ve
             Distance = 174;
         if (Index == 7)
             Facing.Yaw += 4096;
-        Kind = CheckTerrain(Bot, Direction, Distance, Goal);
+        Kind = CheckTerrain(Bot, Direction, Distance, Goal, bObjective, Target);
         if (Kind == TM_None)
             continue;
         Score = MovementScore(Bot, Trail, Goal, Direction) - 25;
+        if (Kind == TM_Drop)
+            Score -= 4 * DropDamage(DropImpactSpeed(Bot, Bot.Location.Z - Goal.Z));
         if (bObjective)
             Score += 2.0 * (VSize(Target - Bot.Location) - VSize(Target - Goal));
         if (Score > BestScore && SafeLanding(Bot, Goal))
@@ -600,7 +669,7 @@ function bool FindLocalRoute(Bots Bot, out BotTrail Trail, optional bool bObject
         return true;
     if (TryBoardLift(Bot, Trail))
         return true;
-    if ((BestScore < 145 || (bObjective && Target.Z - Bot.Location.Z > 45))
+    if ((BestScore < 145 || (bObjective && Abs(Target.Z - Bot.Location.Z) > 45))
         && FindTerrainRoute(Bot, Trail, bObjective, Target, BestScore))
         return true;
     if (BestScore == -10000)
@@ -609,12 +678,18 @@ function bool FindLocalRoute(Bots Bot, out BotTrail Trail, optional bool bObject
     return true;
 }
 
-function bool ContinueTraversal(Bots Bot)
+function bool ContinueTraversal(Bots Bot, optional bool bPrioritizeTarget)
 {
     local int Slot;
     Slot = GetTrail(Bot);
-    return Slot >= 0 && (HandlePendingTravel(Bot, Trails[Slot])
-        || Level.TimeSeconds < Trails[Slot].ExploreUntil);
+    if (Slot < 0)
+        return false;
+    if (bPrioritizeTarget && Trails[Slot].ExploreUntil > 0)
+    {
+        Trails[Slot].ExploreUntil = 0;
+        Trails[Slot].AreaPositionCount = 0;
+    }
+    return HandlePendingTravel(Bot, Trails[Slot]) || Level.TimeSeconds < Trails[Slot].ExploreUntil;
 }
 
 function bool StayedInArea(Bots Bot, out BotTrail Trail, out vector Center)

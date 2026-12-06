@@ -11,7 +11,7 @@ function MutatorJointDamaged(out int ActualDamage, Pawn Victim, Pawn Instigator,
 
     Super.MutatorJointDamaged(ActualDamage, Victim, Instigator, HitLocation, Momentum, DamageType, Joint);
     Attacker = Bots(Instigator);
-    if (ActualDamage <= 0 || Attacker == None || Attacker.PlayerReplicationInfo == None
+    if (ActualDamage <= 0 || Attacker == None || !Attacker.bHeadBallHunt || Attacker.PlayerReplicationInfo == None
         || Controller == None || !Controller.IsOpponent(Attacker, Victim))
         return;
 

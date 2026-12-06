@@ -3,6 +3,7 @@ class Bots extends ScriptPawn;
 var LimbWeapon HeadBallItem;
 var Weapon HeadBallStowedWeapon;
 var bool bHeadBallObjective;
+var bool bHeadBallHunt;
 var float HeadBallThrowUntil;
 
 const DEFAULT_TWEEN = 0.15;
@@ -1395,7 +1396,7 @@ Fight:
             PlayAnim(Weapon.A_AttackStandA, 1.0, 0.1);
             FinishAnim();
 
-            if(Weapon.A_AttackStandB != 'None' && FRand() < 0.5)
+            if(!bHeadBallHunt && Weapon.A_AttackStandB != 'None' && FRand() < 0.5)
             {
                 ClearSwipeArray();
                 PlayAnim(Weapon.A_AttackStandB, 1.0, 0.01);
