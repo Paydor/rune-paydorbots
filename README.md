@@ -33,7 +33,7 @@ Open Rune's console during a PaydorBots match.
 | `mutate paydorbots quota 8` | Fill up to eight total participants, including humans |
 | `mutate paydorbots fill` | Resume filling to the saved quota |
 
-If people join, bots make room so the total stays near the fill quota. One server slot stays open for a join. Adding or removing one bot adjusts the current match. The saved automatic fill setting applies again on the next map.
+If people join, bots make room so the total stays near the fill quota. One server slot stays open for a join. Setting a quota also turns automatic filling back on. Adding or removing one bot adjusts the current match. The saved automatic fill setting applies again on the next map.
 
 ## Dedicated server
 
