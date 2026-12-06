@@ -82,5 +82,6 @@ function ReduceDamage(out int BluntDamage, out int SeverDamage, name DamageType,
 
 defaultproperties
 {
+    BotConfigType=class'PaydorHOVBotInfo'
     GameName="PaydorBots Arena"
 }

@@ -4,14 +4,15 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-FILES = ("System/PaydorBots.u", "System/PaydorBots.int", "README.md", "Install-RuneBots-Dependency.ps1")
+PACKAGES = ("System/PaydorBots.u", "System/PaydorRB.u", "System/PaydorH.u")
+FILES = PACKAGES + ("System/PaydorBots.int", "README.md", "RuneBots-v2b-Readme.txt")
 
 
 def package(output):
-    package_file = ROOT / FILES[0]
-    with package_file.open("rb") as binary:
-        if binary.read(4) != bytes.fromhex("c1832a9e"):
-            raise SystemExit("Build System/PaydorBots.u with Rune's UCC compiler first.")
+    for name in PACKAGES:
+        with (ROOT / name).open("rb") as binary:
+            if binary.read(4) != bytes.fromhex("c1832a9e"):
+                raise SystemExit(f"Invalid Unreal package: {name}")
     output.parent.mkdir(parents=True, exist_ok=True)
     with ZipFile(output, "w", ZIP_DEFLATED) as archive:
         for name in FILES:

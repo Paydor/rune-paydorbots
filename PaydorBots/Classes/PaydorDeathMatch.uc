@@ -25,5 +25,6 @@ function bool TooManyBots()
 
 defaultproperties
 {
+    BotConfigType=class'PaydorBotInfo'
     GameName="PaydorBots Deathmatch"
 }

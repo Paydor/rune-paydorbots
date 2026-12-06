@@ -115,5 +115,6 @@ function AddBotScore(Pawn Scorer, int Points, optional bool bLimb)
 
 defaultproperties
 {
+    BotConfigType=class'PaydorHOVBotInfo'
     GameName="PaydorBots Headball"
 }

@@ -77,6 +77,10 @@ function bool InCombatAction(Bots Bot)
 function bool MoveTowardObjective(Bots Bot, Actor Objective)
 {
     local Actor Step;
+    local PaydorBotRoaming Roaming;
+    Roaming = GetNavigator();
+    if (Roaming != None && Roaming.ContinueTraversal(Bot))
+        return true;
     if (Bot.ActorReachable(Objective))
         Step = Objective;
     else

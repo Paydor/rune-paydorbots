@@ -2,6 +2,7 @@ class PaydorBotControl extends Info config(PaydorBots);
 
 var config int Quota;
 var config bool AutoFill;
+var config string BotNames[32];
 var int Target;
 
 var string PendingCommand;
@@ -35,6 +36,8 @@ function bool SpawnBot()
 {
     local Pawn Participant;
     local bool bSpawned;
+    local int FirstNewID;
+    FirstNewID = Level.Game.CurrentID;
     if (RB_DeathMatch(Level.Game) != None)
         bSpawned = RB_DeathMatch(Level.Game).AddBot();
     else if (RB_ArenaGame(Level.Game) != None)
@@ -44,12 +47,45 @@ function bool SpawnBot()
     if (!bSpawned)
         return false;
     for (Participant = Level.PawnList; Participant != None; Participant = Participant.NextPawn)
-        if (IsBot(Participant) && !Participant.PlayerReplicationInfo.bIsABot)
+        if (IsBot(Participant) && (!Participant.PlayerReplicationInfo.bIsABot
+            || Participant.PlayerReplicationInfo.PlayerID >= FirstNewID))
         {
-            Participant.PlayerReplicationInfo.PlayerID = Level.Game.CurrentID++;
-            Participant.PlayerReplicationInfo.bIsABot = true;
+            if (!Participant.PlayerReplicationInfo.bIsABot)
+            {
+                Participant.PlayerReplicationInfo.PlayerID = Level.Game.CurrentID++;
+                Participant.PlayerReplicationInfo.bIsABot = true;
+            }
+            AssignRosterName(Participant);
         }
     return true;
+}
+
+function AssignRosterName(Pawn NewBot)
+{
+    local Pawn Participant;
+    local int Slot;
+    local string Candidate;
+    local bool bInUse;
+
+    for (Slot = 0; Slot < ArrayCount(BotNames); Slot++)
+    {
+        Candidate = BotNames[Slot];
+        if (Candidate == "")
+            continue;
+        bInUse = false;
+        for (Participant = Level.PawnList; Participant != None; Participant = Participant.NextPawn)
+            if (Participant != NewBot && Participant.PlayerReplicationInfo != None
+                && Participant.PlayerReplicationInfo.PlayerName ~= Candidate)
+            {
+                bInUse = true;
+                break;
+            }
+        if (!bInUse)
+        {
+            Level.Game.ChangeName(NewBot, Candidate, false);
+            return;
+        }
+    }
 }
 
 function bool IsBot(Pawn Participant)

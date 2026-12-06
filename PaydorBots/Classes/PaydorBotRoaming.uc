@@ -1,15 +1,26 @@
 class PaydorBotRoaming extends Info;
 
+enum ETerrainMove
+{
+    TM_None,
+    TM_Drop,
+    TM_Jump,
+    TM_Climb
+};
+
 struct BotTrail
 {
     var Bots Pawn;
     var vector Visit[8];
     var int LastVisit, VisitCount, Stalled;
-    var vector Heading;
-    var Mover Door, Lift;
+    var vector Heading, ProgressOrigin, BlockedDirection, Landing;
+    var float LastProgress, AvoidUntil, TerrainUntil, NextTerrain;
+    var ETerrainMove Terrain;
+    var bool bAvoidLedges, bStopAtLedges, bCanGrabEdges;
+    var Mover Door, Lift, FailedDoor;
     var Lever DoorLever;
     var vector BeyondDoor;
-    var float WaitUntil, NextInteraction;
+    var float WaitUntil, NextInteraction, RetryDoorAt;
     var float LiftHeight;
     var vector LastObjective;
     var float NextObjectiveRoute;
@@ -17,6 +28,7 @@ struct BotTrail
 
 var BotTrail Trails[32];
 var bool bHasPaths;
+var PaydorFloorProbe FloorProbe;
 
 event PostBeginPlay()
 {
@@ -28,7 +40,7 @@ event PostBeginPlay()
         bHasPaths = true;
         break;
     }
-    SetTimer(0.5, true);
+    SetTimer(0.25, true);
 }
 
 function int GetTrail(Bots Bot)
@@ -50,10 +62,16 @@ function int GetTrail(Bots Bot)
         Trails[EmptySlot].Stalled = 0;
         Trails[EmptySlot].Heading = vect(0,0,0);
         Trails[EmptySlot].Door = None;
+        Trails[EmptySlot].FailedDoor = None;
         Trails[EmptySlot].DoorLever = None;
         Trails[EmptySlot].Lift = None;
         Trails[EmptySlot].NextInteraction = 0;
         Trails[EmptySlot].NextObjectiveRoute = 0;
+        Trails[EmptySlot].ProgressOrigin = Bot.Location;
+        Trails[EmptySlot].LastProgress = Level.TimeSeconds;
+        Trails[EmptySlot].AvoidUntil = 0;
+        Trails[EmptySlot].NextTerrain = 0;
+        Trails[EmptySlot].Terrain = TM_None;
     }
     return EmptySlot;
 }
@@ -81,6 +99,8 @@ function float MovementScore(Bots Bot, BotTrail Trail, vector Goal, vector Direc
     local int VisitIndex;
 
     Score = VSize(Goal - Bot.Location) + 115 * (Direction Dot Trail.Heading);
+    if (Level.TimeSeconds < Trail.AvoidUntil)
+        Score -= 600 * FMax(0, Direction Dot Trail.BlockedDirection);
     for (VisitIndex = 0; VisitIndex < Trail.VisitCount; VisitIndex++)
     {
         Distance = VSize(Goal - Trail.Visit[VisitIndex]);
@@ -107,6 +127,213 @@ function MoveAlong(Bots Bot, vector Goal)
     Bot.GotoState('Wandering', 'Moving');
 }
 
+function bool ClearBody(Bots Bot, vector Start, vector End)
+{
+    local vector Hit, HitNormal, Extent;
+    Extent.X = Bot.CollisionRadius * 0.8;
+    Extent.Y = Extent.X;
+    Extent.Z = Bot.CollisionHeight - 3;
+    return Bot.Trace(Hit, HitNormal, End, Start, false, Extent) == None;
+}
+
+function bool SafeLanding(Bots Bot, vector Point)
+{
+    if (FloorProbe == None)
+        FloorProbe = Spawn(class'PaydorFloorProbe',,, Bot.Location);
+    return FloorProbe != None && FloorProbe.SetLocation(Point)
+        && !FloorProbe.Region.Zone.bWaterZone && !FloorProbe.Region.Zone.bPainZone
+        && HeadBallZone(FloorProbe.Region.Zone) == None;
+}
+
+function ETerrainMove CheckTerrain(Bots Bot, vector Direction, float Distance, out vector Goal)
+{
+    local vector Top, Floor, HitNormal, NearEdge, Apex;
+    local float Rise;
+
+    Top = Bot.Location + Direction * Distance;
+    Top.Z += 104;
+    if (Bot.Trace(Floor, HitNormal, Top - vect(0,0,320), Top, false) == None || HitNormal.Z < 0.72)
+        return TM_None;
+    Goal = Floor + vect(0,0,1) * (Bot.CollisionHeight + 3);
+    Rise = Goal.Z - Bot.Location.Z;
+    if (Rise > 108 || Rise < -168 || Bot.PointReachable(Goal))
+        return TM_None;
+    if (!ClearBody(Bot, Goal, Goal + vect(0,0,12)))
+        return TM_None;
+    if (Rise < -Bot.MaxStepHeight - 5)
+    {
+        NearEdge = Goal;
+        NearEdge.Z = Bot.Location.Z + 4;
+        if (ClearBody(Bot, Bot.Location, NearEdge) && ClearBody(Bot, NearEdge, Goal))
+            return TM_Drop;
+        return TM_None;
+    }
+
+    // Check headroom over the lip and enough clear landing surface for the whole pawn.
+    Apex = Bot.Location;
+    Apex.Z += FMax(36, Rise + 12);
+    Top = Goal;
+    Top.Z = Apex.Z;
+    if (!ClearBody(Bot, Bot.Location, Apex) || !ClearBody(Bot, Apex, Top)
+        || !ClearBody(Bot, Top, Goal))
+        return TM_None;
+    if (Rise > 38)
+    {
+        if (Distance > 112)
+            return TM_None;
+        return TM_Climb;
+    }
+    return TM_Jump;
+}
+
+function StartTerrain(Bots Bot, out BotTrail Trail, ETerrainMove Kind, vector Goal)
+{
+    local vector Forward, Launch;
+    local float Gravity, Height, Duration;
+    local rotator Facing;
+
+    Trail.Terrain = Kind;
+    Trail.Landing = Goal;
+    Trail.TerrainUntil = Level.TimeSeconds + 1.65;
+    Trail.NextTerrain = Level.TimeSeconds + 2.5;
+    Trail.bAvoidLedges = Bot.bAvoidLedges;
+    Trail.bStopAtLedges = Bot.bStopAtLedges;
+    Trail.bCanGrabEdges = Bot.bCanGrabEdges;
+    Bot.bCanGrabEdges = false;
+    if (Kind == TM_Drop)
+    {
+        MoveAlong(Bot, Goal);
+        Bot.bAvoidLedges = false;
+        Bot.bStopAtLedges = false;
+        return;
+    }
+
+    Forward = Goal - Bot.Location;
+    Height = Forward.Z;
+    Forward.Z = 0;
+    Facing = rotator(Forward);
+    Bot.GotoState('');
+    Bot.SetRotation(Facing);
+    Bot.DesiredRotation = Facing;
+    Bot.Acceleration = vect(0,0,0);
+    Bot.SetPhysics(PHYS_Falling);
+    Gravity = FMax(300, -Bot.Region.Zone.ZoneGravity.Z);
+    if (Kind == TM_Climb)
+    {
+        // Rise against the lip first. Moving forward at takeoff would hit the wall below it.
+        Launch.Z = Sqrt(2 * Gravity * (Height + 46));
+    }
+    else
+    {
+        Duration = Sqrt(2 * FMax(34, Height + 28) / Gravity) + Sqrt(56 / Gravity);
+        Launch = Forward / Duration;
+        Launch.Z = Height / Duration + Gravity * Duration * 0.5;
+    }
+    Bot.Velocity = Launch;
+    Bot.PlayJumping(0.05);
+}
+
+function bool HandleTerrain(Bots Bot, out BotTrail Trail)
+{
+    local vector Step;
+    if (Trail.Terrain == TM_None)
+        return false;
+    if (Level.TimeSeconds < Trail.TerrainUntil)
+    {
+        if (Trail.Terrain == TM_Climb && Bot.Physics == PHYS_Falling && Bot.Velocity.Z > 0
+            && Bot.Location.Z > Trail.Landing.Z + 3)
+        {
+            Step = Trail.Landing;
+            Step.Z = Bot.Location.Z;
+            if (ClearBody(Bot, Bot.Location, Step) && Bot.Move(Step - Bot.Location))
+            {
+                Bot.Velocity = vect(0,0,0);
+                Bot.PlayStepUp(0.08);
+                Trail.Terrain = TM_Jump;
+            }
+        }
+        if (Bot.Physics == PHYS_Falling || (Trail.Terrain == TM_Drop
+            && VSize(Bot.Location - Trail.Landing) > Bot.CollisionRadius * 1.5))
+            return true;
+    }
+    Bot.bAvoidLedges = Trail.bAvoidLedges;
+    Bot.bStopAtLedges = Trail.bStopAtLedges;
+    Bot.bCanGrabEdges = Trail.bCanGrabEdges;
+    Trail.Terrain = TM_None;
+    if (Bot.Physics == PHYS_Walking && Bot.GetStateName() == Bot.Class.Name)
+        Bot.GotoState('Roaming');
+    return false;
+}
+
+function bool TryJumpPad(Bots Bot, out BotTrail Trail, bool bObjective, vector Target)
+{
+    local ZoneInfo Pad;
+    local vector Goal;
+
+    if (Level.TimeSeconds < Trail.NextTerrain)
+        return false;
+    foreach RadiusActors(class'ZoneInfo', Pad, 310, Bot.Location)
+    {
+        if (!Pad.bBounceVelocity || Pad.ZoneVelocity.Z < 160 || Pad.bPainZone || Pad.bWaterZone
+            || (bObjective && VSize(Target - Pad.Location) > VSize(Target - Bot.Location) + 50))
+            continue;
+        if (FloorAt(Bot, Pad.Location, Goal) && Bot.PointReachable(Goal)
+            && VSize(Goal - Bot.Location) > 40 && SafeLanding(Bot, Goal)
+            && FloorProbe.Region.Zone == Pad)
+        {
+            StartTerrain(Bot, Trail, TM_Jump, Goal);
+            return true;
+        }
+    }
+    return false;
+}
+
+function bool FindTerrainRoute(Bots Bot, out BotTrail Trail, bool bObjective, vector Target, float WalkingScore)
+{
+    local int Index;
+    local rotator Facing;
+    local vector Goal, Direction, BestGoal;
+    local float Score, BestScore, Distance;
+    local ETerrainMove Kind, BestKind;
+
+    if (Level.TimeSeconds < Trail.NextTerrain || Bot.Region.Zone.bWaterZone)
+        return false;
+    if (TryJumpPad(Bot, Trail, bObjective, Target))
+        return true;
+    if (bObjective)
+        Facing = rotator(Target - Bot.Location);
+    else
+        Facing = Bot.Rotation;
+    Facing.Pitch = 0;
+    BestScore = FMax(WalkingScore + 35, -250);
+    for (Index = 0; Index < 12; Index++)
+    {
+        Direction = vector(Facing);
+        Facing.Yaw += 8192;
+        Distance = 98;
+        if (Index >= 8)
+            Distance = 174;
+        if (Index == 7)
+            Facing.Yaw += 4096;
+        Kind = CheckTerrain(Bot, Direction, Distance, Goal);
+        if (Kind == TM_None)
+            continue;
+        Score = MovementScore(Bot, Trail, Goal, Direction) - 25;
+        if (bObjective)
+            Score += 2.0 * (VSize(Target - Bot.Location) - VSize(Target - Goal));
+        if (Score > BestScore && SafeLanding(Bot, Goal))
+        {
+            BestScore = Score;
+            BestGoal = Goal;
+            BestKind = Kind;
+        }
+    }
+    if (BestKind == TM_None)
+        return false;
+    StartTerrain(Bot, Trail, BestKind, BestGoal);
+    return true;
+}
+
 function HoldPosition(Bots Bot)
 {
     Bot.GotoState('');
@@ -126,6 +353,8 @@ function bool IsLift(Mover MovingBrush)
 function bool HandlePendingTravel(Bots Bot, out BotTrail Trail)
 {
     local vector Goal;
+    if (HandleTerrain(Bot, Trail))
+        return true;
     if (Trail.Lift != None)
     {
         if (Bot.Base == Trail.Lift && Level.TimeSeconds < Trail.WaitUntil
@@ -154,8 +383,7 @@ function bool HandlePendingTravel(Bots Bot, out BotTrail Trail)
                 WalkToLever(Bot, Trail.DoorLever);
             return true;
         }
-        Trail.DoorLever = None;
-        Trail.Door = None;
+        MarkDoorBlocked(Trail);
         return false;
     }
     if (FloorAt(Bot, Trail.BeyondDoor, Goal) && Bot.PointReachable(Goal))
@@ -166,10 +394,18 @@ function bool HandlePendingTravel(Bots Bot, out BotTrail Trail)
     }
     if (Level.TimeSeconds < Trail.WaitUntil)
         return true;
-    Trail.Door = None;
+    MarkDoorBlocked(Trail);
     if (Bot.GetStateName() == Bot.Class.Name)
         Bot.GotoState('Roaming');
     return false;
+}
+
+function MarkDoorBlocked(out BotTrail Trail)
+{
+    Trail.FailedDoor = Trail.Door;
+    Trail.RetryDoorAt = Level.TimeSeconds + 12;
+    Trail.Door = None;
+    Trail.DoorLever = None;
 }
 
 function bool TryUseLever(Bots Bot, Lever LeverActor)
@@ -217,7 +453,8 @@ function bool TryDoor(Bots Bot, Mover Door, vector Beyond, out BotTrail Trail)
 {
     local Lever LeverActor;
 
-    if (IsLift(Door) || Level.TimeSeconds < Trail.NextInteraction)
+    if (IsLift(Door) || Level.TimeSeconds < Trail.NextInteraction
+        || (Trail.FailedDoor == Door && Level.TimeSeconds < Trail.RetryDoorAt))
         return false;
     Trail.NextInteraction = Level.TimeSeconds + 4;
     Bot.SpecialGoal = None;
@@ -306,7 +543,7 @@ function bool FindLocalRoute(Bots Bot, out BotTrail Trail, optional bool bObject
         }
         else
         {
-            if (!bObjective || BestScore > 160)
+            if (BestScore > 160)
                 break;
             Facing.Yaw = int(Offset) + Probe * 6553;
             Range = 80 + 60 * FRand();
@@ -317,7 +554,8 @@ function bool FindLocalRoute(Bots Bot, out BotTrail Trail, optional bool bObject
         Obstacle = Bot.Trace(Hit, HitNormal, Desired, Bot.Location, false);
         if (Obstacle != None)
         {
-            if (Door == None && Mover(Obstacle) != None && VSize(Hit - Bot.Location) < 170)
+            if (Door == None && Mover(Obstacle) != None && VSize(Hit - Bot.Location) < 170
+                && !(Trail.FailedDoor == Obstacle && Level.TimeSeconds < Trail.RetryDoorAt))
             {
                 Door = Mover(Obstacle);
                 Beyond = Hit + Direction * 180;
@@ -337,9 +575,13 @@ function bool FindLocalRoute(Bots Bot, out BotTrail Trail, optional bool bObject
             BestScore = Score;
         }
     }
-    if (Door != None && (BestScore < 200 || FRand() < 0.22) && TryDoor(Bot, Door, Beyond, Trail))
+    if (Door != None && (BestScore < 200 || Trail.Stalled >= 4 || FRand() < 0.22)
+        && TryDoor(Bot, Door, Beyond, Trail))
         return true;
     if (TryBoardLift(Bot, Trail))
+        return true;
+    if ((BestScore < 145 || (bObjective && Target.Z - Bot.Location.Z > 45))
+        && FindTerrainRoute(Bot, Trail, bObjective, Target, BestScore))
         return true;
     if (BestScore == -10000)
         return false;
@@ -374,18 +616,16 @@ function bool FollowObjective(Bots Bot, vector Target)
 function GuideBot(Bots Bot, out BotTrail Trail)
 {
     local Mover Lift;
-    if (Bot.Enemy != None)
+    local Actor Step;
+    local Pawn Enemy;
+    local vector Heading, Hit, HitNormal, Velocity;
+    local bool bWallAhead;
+
+    if (HandlePendingTravel(Bot, Trail))
     {
-        if ((Trail.Door != None || Trail.Lift != None) && Bot.GetStateName() == Bot.Class.Name)
-            Bot.GotoState('Hunting');
-        Trail.Door = None;
-        Trail.DoorLever = None;
-        Trail.Lift = None;
-        Trail.Stalled = 0;
+        Trail.LastProgress = Level.TimeSeconds;
         return;
     }
-    if (HandlePendingTravel(Bot, Trail))
-        return;
     Lift = Mover(Bot.Base);
     if (Lift != None && IsLift(Lift) && (Lift.bInterpolating || Level.TimeSeconds >= Trail.NextInteraction))
     {
@@ -398,17 +638,84 @@ function GuideBot(Bots Bot, out BotTrail Trail)
         HoldPosition(Bot);
         return;
     }
-    if (Bot.Physics != PHYS_Walking || !(Bot.IsInState('Roaming') || Bot.IsInState('Wandering')))
+    if (Bot.Physics == PHYS_None || Bot.Physics == PHYS_Flying)
+    {
+        // The inherited edge-grab and waiting states can leave the pawn suspended indefinitely.
+        if (Level.TimeSeconds - Trail.LastProgress > 2.5 && VSize(Bot.Velocity) < 12)
+        {
+            Bot.GotoState('Roaming');
+            Bot.SetPhysics(PHYS_Falling);
+            Trail.LastProgress = Level.TimeSeconds;
+        }
+        return;
+    }
+    if (Bot.Physics != PHYS_Walking)
         return;
     RecordVisit(Bot, Trail);
-    if (VSize(Bot.Velocity) > 15)
+    Enemy = Bot.Enemy;
+    if (Enemy != None && Enemy.Health > 0 && Bot.InMeleeRange(Enemy) && Bot.LineOfSightTo(Enemy))
     {
+        if (Bot.Weapon != None && Bot.Weapon.IsInState('Swinging'))
+        {
+            Trail.LastProgress = Level.TimeSeconds;
+            return;
+        }
+        if (Level.TimeSeconds - Trail.LastProgress < 2.4)
+            return;
+    }
+
+    Heading = Bot.Destination - Bot.Location;
+    if (Bot.IsInState('Roaming') && Bot.MoveTarget != None)
+        Heading = Bot.MoveTarget.Location - Bot.Location;
+    Heading.Z = 0;
+    if (VSize(Heading) < Bot.CollisionRadius)
+        Heading = vector(Bot.Rotation);
+    Heading.Z = 0;
+    Heading = Normal(Heading);
+    if (Level.TimeSeconds >= Trail.AvoidUntil)
+    {
+        Velocity = Bot.Velocity;
+        Velocity.Z = 0;
+        bWallAhead = Bot.Trace(Hit, HitNormal, Bot.Location + Heading * (Bot.CollisionRadius + 36),
+            Bot.Location, false) != None && (Heading Dot HitNormal) < -0.65
+            && (Velocity Dot Heading) < FMax(25, VSize(Velocity) * 0.55);
+    }
+    if (!bWallAhead && VSize(Bot.Location - Trail.ProgressOrigin) > 33)
+    {
+        Trail.ProgressOrigin = Bot.Location;
+        Trail.LastProgress = Level.TimeSeconds;
         Trail.Stalled = 0;
         return;
     }
+    if (!bWallAhead && Level.TimeSeconds - Trail.LastProgress < 1.2)
+        return;
     Trail.Stalled++;
-    if (Trail.Stalled >= 3 || (!bHasPaths && Trail.Stalled >= 1))
-        FindLocalRoute(Bot, Trail);
+    if (bWallAhead || Trail.Stalled == 1 || Level.TimeSeconds >= Trail.AvoidUntil)
+    {
+        if (Bot.Trace(Hit, HitNormal, Bot.Location + Heading * (Bot.CollisionRadius + 65), Bot.Location, false) != None)
+            Heading = -HitNormal;
+        Heading.Z = 0;
+        Trail.BlockedDirection = Normal(Heading);
+        Trail.AvoidUntil = Level.TimeSeconds + 3;
+    }
+    if (Enemy != None && Enemy.Health > 0)
+    {
+        if (FindLocalRoute(Bot, Trail, true, Enemy.Location))
+            Trail.LastProgress = Level.TimeSeconds - 0.55;
+    }
+    else if (FindLocalRoute(Bot, Trail, Level.TimeSeconds < Trail.NextObjectiveRoute + 0.8, Trail.LastObjective))
+        Trail.LastProgress = Level.TimeSeconds - 0.55;
+    else if (bHasPaths && Trail.Stalled >= 3)
+    {
+        Step = Bot.FindRandomDest(true);
+        if (Step != None)
+        {
+            Bot.MoveTarget = Step;
+            Bot.PlayMoving();
+            Bot.GotoState('Roaming', 'Moving');
+            Trail.LastProgress = Level.TimeSeconds - 0.55;
+        }
+    }
 }
 
 function Timer()
@@ -422,8 +729,7 @@ function Timer()
     for (Participant = Level.PawnList; Participant != None; Participant = Participant.NextPawn)
     {
         Bot = Bots(Participant);
-        if (Bot == None || Bot.bDeleteMe || Bot.Health <= 0 || Bot.bHidden || QueueZone(Bot.Region.Zone) != None
-            || (Level.Game.IsA('PaydorHeadBall') && LimbWeapon(Bot.Weapon) != None))
+        if (Bot == None || Bot.bDeleteMe || Bot.Health <= 0 || Bot.bHidden || QueueZone(Bot.Region.Zone) != None)
             continue;
         Slot = GetTrail(Bot);
         if (Slot >= 0)
