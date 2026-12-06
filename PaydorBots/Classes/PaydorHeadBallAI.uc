@@ -30,8 +30,9 @@ struct TeamSupport
     var Pawn Carrier;
     var Bots Escort, Defender;
     var HeadBallZone GuardGoal;
-    var vector Home;
-    var bool bGuardGoalChecked;
+    var vector Home, GuardPoint;
+    var float NextGuardPlan;
+    var bool bGuardGoalChecked, bGuardPoint;
 };
 
 var ShotApproach Approaches[32];
@@ -778,9 +779,50 @@ function AssignSupport()
         }
 }
 
-function bool SupportCarrier(Bots Bot, TeamSupport Roles, PaydorBotRoaming Roaming)
+function bool PlanGuardPoint(Bots Bot, out TeamSupport Roles, PaydorBotRoaming Roaming)
 {
-    local vector Anchor, Forward, Side, Goal, Floor, SurfaceNormal;
+    local rotator Bearing;
+    local vector Center, Probe, Floor, SurfaceNormal, Height;
+    local int Ring, Angle;
+    local float Radius, Score, Best;
+
+    Center = Roles.GuardGoal.Location;
+    Bearing = rotator(Roles.Home - Center);
+    Bearing.Pitch = 0;
+    Bearing.Yaw += (int(Level.TimeSeconds / 4) % 2) * 4096;
+    Roles.bGuardPoint = false;
+    Best = 10000000;
+    Height.Z = Bot.CollisionHeight + 3;
+    for (Ring = 0; Ring < 3; Ring++)
+    {
+        Radius = 195 + 195 * Ring;
+        for (Angle = 0; Angle < 8; Angle++)
+        {
+            Probe = Center + Radius * vector(Bearing);
+            Bearing.Yaw += 8192;
+            if (Bot.Trace(Floor, SurfaceNormal, Probe - vect(0,0,1250), Probe + vect(0,0,65), false) == None
+                || SurfaceNormal.Z < 0.7)
+                continue;
+            Floor += Height;
+            Score = 0.48 * VSize(Bot.Location - Floor) + 0.40 * VSize(Center - Floor)
+                + 0.13 * VSize(Roles.Home - Floor);
+            if (!Bot.FastTrace(Center, Floor))
+                Score += 145;
+            if (Score < Best && Roaming.SafeLanding(Bot, Floor)
+                && Roaming.ClearBody(Bot, Floor, Floor + vect(0,0,8)))
+            {
+                Best = Score;
+                Roles.GuardPoint = Floor;
+                Roles.bGuardPoint = true;
+            }
+        }
+    }
+    return Roles.bGuardPoint;
+}
+
+function bool SupportCarrier(Bots Bot, out TeamSupport Roles, PaydorBotRoaming Roaming)
+{
+    local vector Anchor, Forward, Side, Goal, Floor;
     local Pawn Opponent, Target;
     local float Distance, Best;
     local name Role;
@@ -804,18 +846,15 @@ function bool SupportCarrier(Bots Bot, TeamSupport Roles, PaydorBotRoaming Roami
     }
     else if (Bot == Roles.Defender)
     {
-        Forward = Roles.Home - Roles.GuardGoal.Location;
-        Forward.Z = 0;
-        Forward = Normal(Forward);
-        Side = vect(0,0,1) Cross Forward;
-        Anchor = Roles.GuardGoal.Location + Forward * 185;
-        Goal = Anchor + Side * (95 - 190 * (int(Level.TimeSeconds / 4) % 2));
-        if (Bot.Trace(Floor, SurfaceNormal, Goal - vect(0,0,1200), Goal + vect(0,0,35), false) != None
-            && SurfaceNormal.Z >= 0.7)
+        if (Level.TimeSeconds >= Roles.NextGuardPlan)
         {
-            Goal.Z = Floor.Z + Bot.CollisionHeight + 3;
-            Anchor.Z = Goal.Z;
+            Roles.NextGuardPlan = Level.TimeSeconds + 3.8;
+            PlanGuardPoint(Bot, Roles, Roaming);
         }
+        if (!Roles.bGuardPoint)
+            return false;
+        Goal = Roles.GuardPoint;
+        Anchor = Goal;
         Role = 'DefendGoal';
     }
     else
