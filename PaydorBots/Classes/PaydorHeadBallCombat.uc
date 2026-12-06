@@ -15,11 +15,6 @@ function MutatorJointDamaged(out int ActualDamage, Pawn Victim, Pawn Instigator,
         || Controller == None || !Controller.IsOpponent(Attacker, Victim))
         return;
 
-    if (DamageType == 'blunt' || DamageType == 'sever' || DamageType == 'bluntsever'
-        || DamageType == 'thrownweaponblunt' || DamageType == 'thrownweaponsever'
-        || DamageType == 'thrownweaponbluntsever')
-        Controller.NoteCombatAction(Attacker);
-
     // Guide a real close-range blade sweep toward the neck when its contact was already high.
     if ((DamageType != 'sever' && DamageType != 'bluntsever') || Attacker.Weapon == None
         || !Attacker.Weapon.IsInState('Swinging') || !Attacker.InMeleeRange(Victim)

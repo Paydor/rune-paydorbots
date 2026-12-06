@@ -1,5 +1,10 @@
 class Bots extends ScriptPawn;
 
+var LimbWeapon HeadBallItem;
+var Weapon HeadBallStowedWeapon;
+var bool bHeadBallObjective;
+var float HeadBallThrowUntil;
+
 const DEFAULT_TWEEN = 0.15;
 var string  EnemyStr;
 var Weapon  StowWeapon;
@@ -100,6 +105,8 @@ function DoThrow()
     local Pawn P;
     local float Dist;
 
+    if (bHeadBallObjective || Level.TimeSeconds < HeadBallThrowUntil)
+        return;
     if (Weapon==None)
             Return;
 
@@ -369,6 +376,8 @@ function CheckForEnemies()
     local float Dist,LeastDist;
     local float radius;
 
+    if (bHeadBallObjective)
+        return;
     ClosestEnemy=None;
     LeastDist=9999999.0;
 
@@ -421,6 +430,8 @@ function bool SetEnemy( Actor NewEnemy )
     local eAttitude newAttitude, oldAttitude;
     local float newStrength;
 
+    if (bHeadBallObjective)
+        return false;
     if (Enemy == pawn(NewEnemy))
         return true;
 
@@ -577,7 +588,8 @@ function bool WantsToPickUp(Inventory item)
 
 function bool CanPickup(Inventory item)
 {
-    if (Health <= 0)
+    if (Health <= 0 || HeadBallItem != None
+        || (LimbWeapon(item) != None && Level.Game.IsA('PaydorHeadBall')))
         return false;
 
     if (item.IsA('Weapon') && (Health > 0) )

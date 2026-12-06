@@ -60,7 +60,7 @@ function Killed(Pawn Killer, Pawn Victim, name DamageType)
     if (Bots(Victim) != None)
         foreach AllActors(class'PaydorHeadBallAI', Controller)
         {
-            Controller.DropCarriedBall(Victim);
+            Controller.DropCarriedBall(Bots(Victim));
             break;
         }
     if (Killer == None && DamageType == 'Decapitated')

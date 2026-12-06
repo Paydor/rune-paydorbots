@@ -2,8 +2,8 @@ class PaydorBotControl extends Info config(PaydorBots);
 
 var config int Quota;
 var config bool AutoFill;
-var config string BotNames[32];
-var config string FemaleBotNames[32];
+var config string BotNames[64];
+var config string FemaleBotNames[64];
 var int Target;
 
 var string PendingCommand;
@@ -91,7 +91,11 @@ function string DrawUnusedName(Pawn NewBot, bool bFemaleRoster, optional bool bD
     for (Slot = 0; Slot < ArrayCount(BotNames); Slot++)
     {
         if (bDefaultRoster)
+        {
+            if (Slot >= ArrayCount(class'BotInfo'.default.BotNames))
+                break;
             Candidate = class'BotInfo'.default.BotNames[Slot];
+        }
         else if (bFemaleRoster)
             Candidate = FemaleBotNames[Slot];
         else

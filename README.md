@@ -4,7 +4,7 @@ PaydorBots extends RuneBots v2b with bot respawns, team and objective play, and 
 
 - **Deathmatch and Team Deathmatch.** Bots stay in the match and respawn after death.
 - **Arena.** Bots join the queue, enter duels and play for round wins.
-- **Headball.** Bots hunt for loose heads after 1.5 seconds without a combat action, then go for the nearest goal that can score for their team. They look for heads and opponents even when those are out of sight, and aim blade attacks at the head in close combat. Limbs come after heads when limb scoring is enabled.
+- **Headball.** Bots immediately pick up nearby heads, even during combat. They hold the head in their hand and approach the nearest goal that can score for their team. They throw when they have a clear trajectory. Limbs come after heads when limb scoring is enabled.
 - **Map navigation.** Bots use existing PathNodes and look for safe routes on maps without authored waypoints. They can jump short gaps, climb low ledges, step down to safe ground and use Rune's standard upward bounce zones. If they stop making progress, they look for another route, including doors, lifts and reachable levers. Custom scripted mechanisms can still require map-specific support.
 
 ## Install
@@ -65,7 +65,7 @@ BotNames[1]=Another Bot
 FemaleBotNames[0]=Astrid
 ```
 
-Each roster accepts up to 32 entries, starting at index zero. PaydorBots chooses an unused name at random. A bot with a female character model first draws from `FemaleBotNames`. When the matching roster runs out of names, PaydorBots uses the general roster, built-in names and a numbered name if needed.
+Each roster accepts up to 64 entries, starting at index zero. PaydorBots chooses an unused name at random. A bot with a female character model first draws from `FemaleBotNames`. When the matching roster runs out of names, PaydorBots uses the general roster, built-in names and a numbered name if needed.
 
 For live changes, set `AdminPassword` under `[Engine.GameInfo]` in the server INI. Join the server, enter `adminlogin YOUR_PASSWORD` in the game console, and use the same `mutate paydorbots` commands listed above. Enter `adminlogout` when you finish. In Headball, a team with human players still signals readiness using its usual switch.
 
