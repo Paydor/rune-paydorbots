@@ -1214,7 +1214,7 @@ function bool PrepareArenaBot(PaydorArena Arena, Bots Bot, out BotTrail Trail)
 {
     local Inventory Item;
 
-    if (Arena.GameState == ASTATE_DuringMatch && Arena.IsPlaying(Bot, 255)
+    if (Arena.FightIsLive() && Arena.IsPlaying(Bot, 255)
         && ArenaZone(Bot.Region.Zone) != None)
     {
         if (Bot.bArenaPreparing)
@@ -1299,6 +1299,11 @@ function GuideBot(Bots Bot, out BotTrail Trail)
     local vector Heading, Hit, HitNormal, Velocity, AreaCenter;
     local bool bWallAhead;
 
+    if (Bot.IsInState('ArenaCountdown'))
+    {
+        Trail.LastProgress = Level.TimeSeconds;
+        return;
+    }
     if (HandlePendingTravel(Bot, Trail))
     {
         Trail.LastProgress = Level.TimeSeconds;

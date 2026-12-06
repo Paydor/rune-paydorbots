@@ -2854,6 +2854,33 @@ CloseIn:
     Goto('Charge');
 }
 
+state ArenaCountdown
+{
+    ignores SeePlayer, HearNoise, Bump, EnemyAcquired, GrabEdge;
+
+    function BeginState()
+    {
+        bArenaPreparing = true;
+        bPauseForPassing = false;
+        Enemy = None;
+        MoveTarget = None;
+        Velocity = vect(0,0,0);
+        Acceleration = vect(0,0,0);
+        SetPhysics(PHYS_None);
+        PlayWaiting();
+    }
+
+    function EndState()
+    {
+        if (Health > 0 && Physics == PHYS_None)
+        {
+            Velocity = vect(0,0,0);
+            Acceleration = vect(0,0,0);
+            SetMovementPhysics();
+        }
+    }
+}
+
 state PaydorTravel
 {
     function HitWall(vector HitNormal, Actor Wall)

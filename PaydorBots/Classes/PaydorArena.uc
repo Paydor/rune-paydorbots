@@ -24,6 +24,59 @@ function bool TooManyBots()
     return false;
 }
 
+function bool FightIsLive()
+{
+    return GameState == ASTATE_DuringMatch && bStartedTimer;
+}
+
+function SetBotFighterReady(Bots Fighter, bool bReady)
+{
+    if (Fighter == None || Fighter.Health <= 0)
+        return;
+    if (!bReady)
+        Fighter.GotoState('ArenaCountdown');
+    else if (Fighter.IsInState('ArenaCountdown'))
+    {
+        if (FightIsLive())
+        {
+            Fighter.bArenaPreparing = false;
+            Fighter.bArenaReadyToQueue = false;
+        }
+        Fighter.GotoState('Roaming');
+    }
+}
+
+function SetBotFightersReady(bool bReady)
+{
+    local int Slot;
+    for (Slot = 0; Slot < maxArenaTeam; Slot++)
+    {
+        SetBotFighterReady(Bots(ChampionList[Slot].Fighter), bReady);
+        SetBotFighterReady(Bots(ChallengerList[Slot].Fighter), bReady);
+    }
+}
+
+function StateChangeFighters(bool bReady)
+{
+    Super.StateChangeFighters(bReady);
+    SetBotFightersReady(bReady);
+}
+
+function ResetStateChange()
+{
+    local Pawn Fighter;
+    Super.ResetStateChange();
+    for (Fighter = Level.PawnList; Fighter != None; Fighter = Fighter.NextPawn)
+        SetBotFighterReady(Bots(Fighter), true);
+}
+
+function StartMatch()
+{
+    // The engine teleports fighters before it releases their controls on the next timer tick.
+    SetBotFightersReady(false);
+    Super.StartMatch();
+}
+
 function EnteredQueueZone(Pawn Fighter)
 {
     if (Fighter == None || Fighter.PlayerReplicationInfo == None || maxArenaTeam == 0)
@@ -108,7 +161,7 @@ function ReduceDamage(out int BluntDamage, out int SeverDamage, name DamageType,
     Super(RuneMultiPlayer).ReduceDamage(BluntDamage, SeverDamage, DamageType, Injured, Attacker);
     if (Injured != None && Attacker != None && Injured != Attacker
         && Injured.PlayerReplicationInfo != None && Attacker.PlayerReplicationInfo != None
-        && (GameState != ASTATE_DuringMatch || !IsPlaying(Injured, 255) || !IsPlaying(Attacker, 255)
+        && (!FightIsLive() || !IsPlaying(Injured, 255) || !IsPlaying(Attacker, 255)
             || ArenaZone(Injured.Region.Zone) == None || ArenaZone(Attacker.Region.Zone) == None
             || (!FriendlyFire && Injured.PlayerReplicationInfo.Team == Attacker.PlayerReplicationInfo.Team)))
     {
