@@ -1,0 +1,17 @@
+[Public]
+Object=(Name=PaydorBots.PaydorDeathMatch,Class=Class,MetaClass=Engine.GameInfo)
+Object=(Name=PaydorBots.PaydorTeamGame,Class=Class,MetaClass=Engine.GameInfo)
+Object=(Name=PaydorBots.PaydorArena,Class=Class,MetaClass=Engine.GameInfo)
+Object=(Name=PaydorBots.PaydorHeadBall,Class=Class,MetaClass=Engine.GameInfo)
+
+[PaydorDeathMatch]
+GameName=PaydorBots Deathmatch
+
+[PaydorTeamGame]
+GameName=PaydorBots Team Deathmatch
+
+[PaydorArena]
+GameName=PaydorBots Arena
+
+[PaydorHeadBall]
+GameName=PaydorBots Headball
