@@ -2,9 +2,13 @@
 
 PaydorBots extends RuneBots v2b with bot respawns, team and objective play, and navigation on maps without authored waypoints. It works with Rune Gold, including the Gold Remastered setup used for testing.
 
+The original Rune maps shipped without dedicated bot routes. PaydorBots find their own way and build a shared navigation graph from scratch each match. They also use the map's navigation actors and any RuneBots waypoints that are available.
+
+Improvements and forks are welcome. [PaydorBots source repository](https://github.com/Paydor/rune-paydorbots)
+
 - **Deathmatch and Team Deathmatch.** Bots and human opponents have the same targeting priority. In Team Deathmatch the bots spread out across opponents, look for a usable flank when a teammate is already pursuing the same opponent, and switch sides when needed to even the teams. Existing bots make the switch without a respawn, and the balance stays within the configured fill target.
-- **Arena.** Bots look for a weapon before picking up a compatible shield. They can look for routes to equipment out of sight, then enter the queue and wait for the fight. When a map offers no usable equipment or queue route, the bots can still take part.
-- **Headball.** Bots activate the ready switch for an all-bot team. Once the match starts they chase nearby visible heads or try to create one. A teammate escorts a carrier and another can guard a goal if enough bots are available. Carriers compare reachable throwing positions and clear trajectories. After a miss, the team remembers that position and trajectory temporarily so the next attempt can use a different arc or spot.
+- **Arena.** Bots can play Arena matches. They look for a weapon and a compatible shield, then enter the queue and wait for their turn to fight.
+- **Headball.** Bots play and score in Headball. They activate the ready switch for an all-bot team, collect heads, escort carriers and guard goals. They can use jump pads to take an airborne shot when the basket is clear. Automatic balance moves existing bots between the teams available on that map without a respawn or score penalty. Human players choose their own team.
 - **Combat.** Bots swing within melee reach or just before a closing opponent enters reach. They can feint, make room for a long weapon, sidestep or counter when their opponent finishes a swing. Higher difficulty improves reactions and defensive decisions. Weapon damage and bot health stay at their normal values. Bots occasionally throw a weapon across a clear lane.
 - **Map navigation.** Bots use Rune's authored waypoints and build a shared graph of walkable ground as they explore. They remember successful crossings at doors, lifts and jump pads for the current map. Each bot also remembers approaches that blocked its progress and gives repeated failures a longer cooldown. They make room in passages, use levers, steer toward a landing spot and estimate whether a drop is survivable. Custom scripted mechanisms can require map-specific support.
 

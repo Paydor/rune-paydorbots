@@ -481,17 +481,20 @@ function bool HandleTerrain(Bots Bot, out BotTrail Trail)
     Bot.bStopAtLedges = Trail.bStopAtLedges;
     Bot.bCanGrabEdges = Trail.bCanGrabEdges;
     Trail.Terrain = TM_None;
+    Trail.Pad = None;
     if (Bot.Physics == PHYS_Walking && Bot.GetStateName() == Bot.Class.Name)
         Bot.GotoState('Roaming');
     return false;
 }
 
-function bool PadExit(Bots Bot, vector Entry, vector Launch, bool bObjective, vector Target,
+function bool PadExit(Bots Bot, Actor Pad, vector Entry, vector Launch, bool bObjective, vector Target,
+    bool bAllowSideExit,
     out vector Exit, out float Score)
 {
     local rotator Bearing;
     local vector Apex, Probe, Floor, HitNormal, Candidate, Above;
-    local float Gravity, TimeToApex, Cost, Reach;
+    local Actor Surface;
+    local float Gravity, TimeToApex, Cost, Reach, Clearance, Progress;
     local int Direction, Ring;
 
     Score = -100000;
@@ -502,6 +505,7 @@ function bool PadExit(Bots Bot, vector Entry, vector Launch, bool bObjective, ve
     Reach = FClamp(Bot.AirSpeed * TimeToApex * 0.8, 160, 650);
     if (Apex.Z - Entry.Z < 75 || !ClearBody(Bot, Entry, Apex))
         return false;
+    Clearance = FMax(95, Pad.CollisionRadius + Bot.CollisionRadius + 26);
     Bearing = rotator(Target - Apex);
     Bearing.Pitch = 0;
     for (Ring = 1; Ring <= 3; Ring++)
@@ -511,18 +515,23 @@ function bool PadExit(Bots Bot, vector Entry, vector Launch, bool bObjective, ve
             Bearing.Yaw += 8192;
             Above = Probe;
             Probe.Z = Entry.Z + 45;
-            if (Bot.Trace(Floor, HitNormal, Probe, Above, false) == None || HitNormal.Z < 0.7)
+            if (Tarp(Pad) != None)
+                Probe.Z = Entry.Z - 125;
+            Surface = Bot.Trace(Floor, HitNormal, Probe, Above, false);
+            if (Surface == None || Tarp(Surface) != None || HitNormal.Z < 0.7
+                || VSize2D(Floor - Pad.Location) < Clearance)
                 continue;
             Candidate = Floor + vect(0,0,1) * (Bot.CollisionHeight + 3);
             Cost = (Candidate.Z - Entry.Z) * 0.15 - VSize(Candidate - Above) * 0.10;
             if (bObjective)
             {
-                if (VSize(Bot.Location - Target) - VSize(Candidate - Target) < 60)
+                Progress = VSize(Entry - Target) - VSize(Candidate - Target);
+                if (!bAllowSideExit && Progress < 60)
                     continue;
-                Cost += 1.35 * (VSize(Bot.Location - Target) - VSize(Candidate - Target));
+                Cost += 1.35 * Progress;
             }
             if (Cost > Score && ClearBody(Bot, Apex, Above) && ClearBody(Bot, Above, Candidate)
-                && SafeLanding(Bot, Candidate))
+                && SafeLanding(Bot, Candidate) && !FloorProbe.Region.Zone.bBounceVelocity)
             {
                 Exit = Candidate;
                 Score = Cost;
@@ -532,13 +541,14 @@ function bool PadExit(Bots Bot, vector Entry, vector Launch, bool bObjective, ve
 }
 
 function ConsiderPad(Bots Bot, Actor Pad, vector Entry, vector Launch, bool bObjective, vector Target,
+    bool bAllowSideExit,
     out Actor BestPad, out vector BestEntry, out vector BestLaunch, out vector BestExit, out float BestScore)
 {
     local float Distance, Score;
     local vector Exit;
     Distance = VSize2D(Entry - Bot.Location);
     if (Distance > 420 || Abs(Entry.Z - Bot.Location.Z) > 160 || Launch.Z < 350
-        || !PadExit(Bot, Entry, Launch, bObjective, Target, Exit, Score))
+        || !PadExit(Bot, Pad, Entry, Launch, bObjective, Target, bAllowSideExit, Exit, Score))
         return;
     Score -= Distance * 0.45;
     if (Score > BestScore)
@@ -551,7 +561,8 @@ function ConsiderPad(Bots Bot, Actor Pad, vector Entry, vector Launch, bool bObj
     }
 }
 
-function bool TryJumpPad(Bots Bot, out BotTrail Trail, bool bObjective, vector Target, optional Actor KnownPad)
+function bool TryJumpPad(Bots Bot, out BotTrail Trail, bool bObjective, vector Target, optional Actor KnownPad,
+    optional bool bAllowSideExit)
 {
     local ZoneInfo Zone;
     local Tarp Mat;
@@ -569,14 +580,14 @@ function bool TryJumpPad(Bots Bot, out BotTrail Trail, bool bObjective, vector T
         {
             GetAxes(Mat.Rotation, X, Y, Z);
             Setup = Mat.Location + vect(0,0,1) * (Mat.CollisionHeight + Bot.CollisionHeight + 3);
-            ConsiderPad(Bot, Mat, Setup, Z * Mat.TossVelocity, bObjective, Target,
+            ConsiderPad(Bot, Mat, Setup, Z * Mat.TossVelocity, bObjective, Target, bAllowSideExit,
                 Pad, Entry, Velocity, Exit, Score);
         }
     foreach RadiusActors(class'ZoneInfo', Zone, 450, Bot.Location)
         if ((KnownPad == None || Zone == KnownPad) && Zone.bBounceVelocity && Zone.ZoneVelocity.Z >= 350
             && !Zone.bPainZone && !Zone.bWaterZone
             && FloorAt(Bot, Zone.Location, Setup) && SafeLanding(Bot, Setup) && FloorProbe.Region.Zone == Zone)
-            ConsiderPad(Bot, Zone, Setup, Zone.ZoneVelocity, bObjective, Target,
+            ConsiderPad(Bot, Zone, Setup, Zone.ZoneVelocity, bObjective, Target, bAllowSideExit,
                 Pad, Entry, Velocity, Exit, Score);
     if (Pad == None)
         return false;
@@ -614,6 +625,81 @@ function bool TryJumpPad(Bots Bot, out BotTrail Trail, bool bObjective, vector T
     return true;
 }
 
+function bool ApproachShotPad(Bots Bot, Tarp Pad, vector Goal)
+{
+    local int Slot;
+    Slot = GetTrail(Bot);
+    return Slot >= 0 && TryJumpPad(Bot, Trails[Slot], true, Goal, Pad, true);
+}
+
+function bool IsPadFlight(Bots Bot)
+{
+    local int Slot;
+    Slot = GetTrail(Bot);
+    return Slot >= 0 && Trails[Slot].Terrain == TM_JumpPad && Trails[Slot].bPadLaunched
+        && Bot.Physics == PHYS_Falling;
+}
+
+function WatchTarpBounce(Bots Bot, out BotTrail Trail)
+{
+    local Tarp Mat;
+    local HeadBallZone Goal, Basket;
+    local vector X, Y, Z, Entry, Target, Exit;
+    local float Distance, BestDistance, Score;
+
+    if (Bot.Physics != PHYS_Falling || Bot.Velocity.Z < 260
+        || (Trail.Terrain != TM_None && Trail.Terrain != TM_Jump))
+        return;
+    foreach RadiusActors(class'Tarp', Mat, 330, Bot.Location)
+    {
+        if (!Mat.bCollideActors || !Mat.bBlockPlayers || Mat.TossVelocity < 350
+            || Bot.Velocity.Z < Mat.TossVelocity * 0.50
+            || Abs(Bot.Location.Z - Mat.Location.Z) > 240
+            || VSize2D(Bot.Location - Mat.Location) > Mat.CollisionRadius + Bot.CollisionRadius + 22)
+            continue;
+        Entry = Mat.Location + vect(0,0,1) * (Mat.CollisionHeight + Bot.CollisionHeight + 3);
+        Target = Mat.Location + vector(Bot.Rotation) * 360;
+        if (Level.TimeSeconds < Trail.NextObjectiveRoute + 0.8 && Trail.NextObjectiveRoute > 0)
+            Target = Trail.LastObjective;
+        if (Bot.HeadBallItem != None)
+        {
+            Basket = None;
+            BestDistance = 650;
+            foreach RadiusActors(class'HeadBallZone', Goal, 680, Mat.Location)
+            {
+                Distance = VSize(Goal.Location - Mat.Location);
+                if (Distance < BestDistance && class'PaydorHeadBallAI'.static.GoalAllowsTeam(
+                    Goal, Bot.PlayerReplicationInfo.Team))
+                {
+                    BestDistance = Distance;
+                    Basket = Goal;
+                }
+            }
+            if (Basket != None)
+                Target = Basket.Location;
+        }
+        GetAxes(Mat.Rotation, X, Y, Z);
+        if (!PadExit(Bot, Mat, Entry, Z * Mat.TossVelocity, true, Target, true, Exit, Score))
+            continue;
+        if (Trail.Terrain == TM_None)
+        {
+            Trail.bAvoidLedges = Bot.bAvoidLedges;
+            Trail.bStopAtLedges = Bot.bStopAtLedges;
+            Trail.bCanGrabEdges = Bot.bCanGrabEdges;
+        }
+        Bot.bCanGrabEdges = false;
+        Trail.Terrain = TM_JumpPad;
+        Trail.Pad = Mat;
+        Trail.Landing = Entry;
+        Trail.PadExit = Exit;
+        Trail.bPadLaunched = true;
+        Trail.TerrainUntil = Level.TimeSeconds + 3.8;
+        Trail.NextPad = Level.TimeSeconds + 3.8;
+        DebugRoute(Bot, Trail, 'LeaveJumpPad', Exit);
+        return;
+    }
+}
+
 function HandlePadFlight(Bots Bot, out BotTrail Trail)
 {
     local vector Delta, Forward;
@@ -628,6 +714,7 @@ function HandlePadFlight(Bots Bot, out BotTrail Trail)
             return;
         Trail.bPadLaunched = true;
         Trail.TerrainUntil = Level.TimeSeconds + 3.8;
+        DebugRoute(Bot, Trail, 'LeaveJumpPad', Trail.PadExit);
     }
     Gravity = FMax(300, -Bot.Region.Zone.ZoneGravity.Z);
     Delta = Trail.PadExit - Bot.Location;
@@ -1728,6 +1815,7 @@ function GuideBot(Bots Bot, out BotTrail Trail)
         Trail.LastProgress = Level.TimeSeconds;
         return;
     }
+    WatchTarpBounce(Bot, Trail);
     if (HandlePendingTravel(Bot, Trail))
     {
         Trail.LastProgress = Level.TimeSeconds;

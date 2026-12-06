@@ -205,7 +205,6 @@ function Timer()
 function bool Reconcile()
 {
     local int Desired, Count;
-    local PaydorTeamGame TeamGame;
     Desired = DesiredBots();
     Count = CountBots();
     while (Count > Desired)
@@ -220,10 +219,96 @@ function bool Reconcile()
             return false;
         Count++;
     }
-    TeamGame = PaydorTeamGame(Level.Game);
-    if (TeamGame != None)
-        TeamGame.BalanceBots();
+    BalanceBots();
     return true;
+}
+
+static function ClearFriendlyTargets(Pawn Participant, int OldTeam)
+{
+    local Pawn Fighter;
+    local Bots Bot;
+    local int NewTeam;
+
+    if (OldTeam == 255 || Participant.PlayerReplicationInfo.bIsSpectator)
+        return;
+    NewTeam = Participant.PlayerReplicationInfo.Team;
+    for (Fighter = Participant.Level.PawnList; Fighter != None; Fighter = Fighter.NextPawn)
+    {
+        Bot = Bots(Fighter);
+        if (Bot == None || Bot.Health <= 0 || Bot.PlayerReplicationInfo == None
+            || Bot.PlayerReplicationInfo.Team != NewTeam)
+            continue;
+        if (Bot == Participant || Bot.OldEnemy == Participant)
+            Bot.OldEnemy = None;
+        if (Bot == Participant || Bot.Enemy == Participant)
+        {
+            Bot.Enemy = None;
+            if (Bot.Physics == PHYS_Walking)
+                Bot.GotoState('Roaming');
+        }
+    }
+}
+
+function bool CanTransfer(Bots Bot)
+{
+    return Bot != None && Bot.Health > 0 && !Bot.bHidden && Bot.Physics == PHYS_Walking
+        && Bot.HeadBallItem == None && Level.TimeSeconds >= Bot.HeadBallThrowUntil + 1.3
+        && !Bot.bPauseForPassing && !Bot.IsInState('WeaponToss')
+        && (Bot.Weapon == None || !Bot.Weapon.IsInState('Swinging'));
+}
+
+function BalanceBots()
+{
+    local PaydorTeamGame Deathmatch;
+    local PaydorHeadBall Headball;
+    local TeamInfo Teams[4];
+    local Pawn Fighter;
+    local Bots Bot, Transfer[4];
+    local int Size[4], Team, Capacity, Destination, Source;
+
+    Deathmatch = PaydorTeamGame(Level.Game);
+    Headball = PaydorHeadBall(Level.Game);
+    if ((Deathmatch == None && Headball == None) || (Headball != None && Headball.bCountingDown))
+        return;
+    for (Team = 0; Team < ArrayCount(Teams); Team++)
+    {
+        if (Deathmatch != None && Deathmatch.SupportsTeam(Team))
+        {
+            Teams[Team] = Deathmatch.Teams[Team];
+            Capacity = Deathmatch.MaxTeamSize;
+        }
+        else if (Headball != None && Headball.SupportsTeam(Team))
+        {
+            Teams[Team] = Headball.Teams[Team];
+            Capacity = Headball.MaxTeamSize;
+        }
+    }
+    for (Fighter = Level.PawnList; Fighter != None; Fighter = Fighter.NextPawn)
+    {
+        if (!Fighter.bIsPlayer || Fighter.PlayerReplicationInfo == None || Fighter.PlayerReplicationInfo.bIsSpectator)
+            continue;
+        Team = Fighter.PlayerReplicationInfo.Team;
+        if (Team >= ArrayCount(Teams) || Teams[Team] == None)
+            continue;
+        Size[Team]++;
+        Bot = Bots(Fighter);
+        if (CanTransfer(Bot) && (Transfer[Team] == None || (Transfer[Team].Enemy != None && Bot.Enemy == None)))
+            Transfer[Team] = Bot;
+    }
+    Destination = -1;
+    for (Team = 0; Team < ArrayCount(Teams); Team++)
+        if (Teams[Team] != None && Teams[Team].Size < Capacity
+            && (Destination < 0 || Size[Team] < Size[Destination]))
+            Destination = Team;
+    if (Destination < 0)
+        return;
+    Source = -1;
+    for (Team = 0; Team < ArrayCount(Teams); Team++)
+        if (Transfer[Team] != None && Size[Team] >= Size[Destination] + 2
+            && (Source < 0 || Size[Team] > Size[Source]))
+            Source = Team;
+    if (Source >= 0)
+        Level.Game.ChangeTeam(Transfer[Source], Destination);
 }
 
 function bool Change(string Operation, int NewQuota)

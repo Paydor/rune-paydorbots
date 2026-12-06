@@ -480,24 +480,23 @@ function bool CanScore(Bots Bot, HeadBallZone Goal)
     return GoalAllowsTeam(Goal, Bot.PlayerReplicationInfo.Team);
 }
 
-function bool GoalAllowsTeam(HeadBallZone Goal, int Team)
+static function bool GoalAllowsTeam(HeadBallZone Goal, int Team)
 {
     if (Goal.bTeamBonus && Goal.TeamNumber == Team)
         return Goal.TeamBonusScore > 0;
     return Goal.ScoreAmount > 0 && (!Goal.bTeamOnly || Goal.TeamNumber == Team);
 }
 
-function CarryToGoal(Bots Bot, LimbWeapon Ball)
+function bool TryGoalShot(Bots Bot, LimbWeapon Ball)
 {
     local HeadBallZone Goal, BestGoal;
-    local PaydorBotRoaming Roaming;
     local vector Launch, BestLaunch;
     local int Slot, Arc, BestArc;
     local float Score, BestScore;
 
     Slot = ApproachSlot(Bot);
-    if (Slot >= 0 && Approaches[Slot].ShotGoal != None)
-        return;
+    if (Level.TimeSeconds < Bot.HeadBallThrowUntil || (Slot >= 0 && Approaches[Slot].ShotGoal != None))
+        return false;
     BestScore = 10000000;
     foreach AllActors(class'HeadBallZone', Goal)
         if (CanScore(Bot, Goal) && PlanThrow(Bot, Bot.Location, Goal, Launch, Arc))
@@ -522,9 +521,57 @@ function CarryToGoal(Bots Bot, LimbWeapon Ball)
             Approaches[Slot].ShotArc = BestArc;
             Approaches[Slot].ShotDeadline = Level.TimeSeconds + 2.0;
         }
-        return;
+        if (Bot.Physics == PHYS_Falling && GetNavigator() != None && Navigator.bDebugRoutes)
+            Log(Bot $ " JumpPadShot goal=" $ BestGoal $ " from=" $ Bot.Location, 'PaydorHeadBall');
+        return true;
     }
+    return false;
+}
+
+function bool ReachShotPad(Bots Bot, PaydorBotRoaming Roaming)
+{
+    local Tarp Pad, BestPad;
+    local HeadBallZone Goal, BestGoal;
+    local vector X, Y, Z, Position, Launch;
+    local float Best, Gravity, FlightTime, Score;
+    local int Arc;
+
+    Best = 10000000;
+    Gravity = FMax(300, -Bot.Region.Zone.ZoneGravity.Z);
+    foreach RadiusActors(class'Tarp', Pad, 450, Bot.Location)
+    {
+        if (!Pad.bBlockPlayers || !Pad.bCollideActors || Pad.TossVelocity < 350)
+            continue;
+        GetAxes(Pad.Rotation, X, Y, Z);
+        FlightTime = Z.Z * Pad.TossVelocity / Gravity;
+        Position = Pad.Location + Z * Pad.TossVelocity * FlightTime
+            + vect(0,0,1) * (Pad.CollisionHeight + Bot.CollisionHeight - 0.5 * Gravity * FlightTime * FlightTime);
+        foreach RadiusActors(class'HeadBallZone', Goal, 520, Pad.Location)
+        {
+            Score = VSize(Pad.Location - Bot.Location) + VSize(Goal.Location - Position);
+            if (Score < Best && Goal.Location.Z > Bot.Location.Z + 85 && CanScore(Bot, Goal)
+                && PlanThrow(Bot, Position, Goal, Launch, Arc))
+            {
+                Best = Score;
+                BestGoal = Goal;
+                BestPad = Pad;
+            }
+        }
+    }
+    return BestPad != None && Roaming.ApproachShotPad(Bot, BestPad, BestGoal.Location);
+}
+
+function CarryToGoal(Bots Bot, LimbWeapon Ball)
+{
+    local PaydorBotRoaming Roaming;
+    local int Slot;
+
+    if (TryGoalShot(Bot, Ball))
+        return;
     Roaming = GetNavigator();
+    Slot = ApproachSlot(Bot);
+    if (Roaming != None && ReachShotPad(Bot, Roaming))
+        return;
     if (Roaming != None && Slot >= 0)
         FollowShotPlan(Bot, Ball, Roaming, Approaches[Slot]);
 }
@@ -935,6 +982,7 @@ event Tick(float DeltaTime)
     local PaydorHeadBall Game;
     local Pawn Participant;
     local Bots Bot;
+    local PaydorBotRoaming Roaming;
     local bool bDecide;
     local int Index;
 
@@ -973,8 +1021,17 @@ event Tick(float DeltaTime)
                 RestoreWeapon(Bot, Bot.JointNamed(Bot.WeaponJoint));
             PickUpNearby(Bot);
         }
-        if (bDecide && Bot.Physics == PHYS_Walking && !Bot.bPauseForPassing)
-            Think(Bot);
+        if (bDecide && !Bot.bPauseForPassing)
+        {
+            if (Bot.Physics == PHYS_Walking)
+                Think(Bot);
+            else if (Bot.Physics == PHYS_Falling && Bot.HeadBallItem != None)
+            {
+                Roaming = GetNavigator();
+                if (Roaming != None && Roaming.IsPadFlight(Bot))
+                    TryGoalShot(Bot, Bot.HeadBallItem);
+            }
+        }
     }
 }
 

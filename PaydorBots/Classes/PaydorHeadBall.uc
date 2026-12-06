@@ -19,12 +19,38 @@ function PostBeginPlay()
 {
     local int Team;
     Super.PostBeginPlay();
+    bNoTeamChanges = false;
+    bEvenTeams = false;
     RemainingBots = 0;
     class'PaydorBotControl'.static.Start(Self);
     for (Team = 2; Team < 4; Team++)
         if (TeamSupported[Team] != 0)
             MaxTeams = Team + 1;
     Spawn(class'PaydorHeadBallAI');
+}
+
+function bool SupportsTeam(int Slot)
+{
+    return Slot >= 0 && Slot < MaxTeams && Slot < ArrayCount(Teams)
+        && TeamSupported[Slot] != 0 && Teams[Slot] != None;
+}
+
+function bool ChangeTeam(Pawn Participant, int NewTeam)
+{
+    local int OldTeam;
+
+    if (Participant == None || Participant.PlayerReplicationInfo == None)
+        return false;
+    OldTeam = Participant.PlayerReplicationInfo.Team;
+    if (NewTeam == 255 || (!SupportsTeam(NewTeam) && !SupportsTeam(OldTeam)))
+        NewTeam = FindSmallestTeam();
+    if (!SupportsTeam(NewTeam) || NewTeam == OldTeam
+        || (!Participant.PlayerReplicationInfo.bIsSpectator && Teams[NewTeam].Size >= MaxTeamSize))
+        return false;
+    if (!Super.ChangeTeam(Participant, NewTeam))
+        return false;
+    class'PaydorBotControl'.static.ClearFriendlyTargets(Participant, OldTeam);
+    return true;
 }
 
 function bool HasHumanOnTeam(int Team)
