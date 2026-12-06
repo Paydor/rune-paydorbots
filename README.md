@@ -69,6 +69,8 @@ AutoFill=True
 
 For live changes, set `AdminPassword` under `[Engine.GameInfo]` in the server INI. Join the server, enter `adminlogin YOUR_PASSWORD` in the game console, and use the same `mutate paydorbots` commands listed above. Enter `adminlogout` when you finish. In Headball, a team with human players still signals readiness using its usual switch.
 
+You can also use Rune's engine console if your server administration tool exposes it. For example, `set PaydorBots.PaydorBotControl PendingCommand add` adds one bot. The same field accepts `remove`, `removeall`, `fill`, `status`, or `quota 8`. The server consumes each command once and writes the result to its log.
+
 ## Build from source
 
 With Python 3 and a Rune Gold installation containing the four original RuneBots v2b packages, run:
