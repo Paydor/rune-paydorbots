@@ -12,6 +12,13 @@ enum ETerrainMove
     TM_Climb
 };
 
+enum EArenaPreparation
+{
+    AP_Weapon,
+    AP_Shield,
+    AP_Queue
+};
+
 struct BotTrail
 {
     var Bots Pawn;
@@ -33,6 +40,12 @@ struct BotTrail
     var float NextAreaSample, ExploreAfter, ExploreUntil, RepathAfter;
     var vector ExplorationGoal, ExplorationOrigin, ExplorationCenter;
     var Actor ExplorationStep;
+    var Bots PassingPeer;
+    var float PassingUntil, RetryPassingAt;
+    var EArenaPreparation ArenaPhase;
+    var int ArenaRestarts;
+    var Actor ArenaTarget, MissedArenaTarget;
+    var float ArenaPhaseUntil, ArenaTargetUntil, NextArenaRoute;
 };
 
 var BotTrail Trails[32];
@@ -87,6 +100,11 @@ function int GetTrail(Bots Bot)
         Trails[EmptySlot].ExploreAfter = 0;
         Trails[EmptySlot].ExploreUntil = 0;
         Trails[EmptySlot].ExplorationStep = None;
+        Trails[EmptySlot].PassingPeer = None;
+        Trails[EmptySlot].PassingUntil = 0;
+        Trails[EmptySlot].RetryPassingAt = 0;
+        Trails[EmptySlot].ArenaRestarts = Bot.ArenaRestarts;
+        ResetArenaPreparation(Trails[EmptySlot]);
     }
     return EmptySlot;
 }
@@ -849,6 +867,352 @@ function bool FollowObjective(Bots Bot, vector Target)
     return true;
 }
 
+function vector WalkingDirection(Bots Bot)
+{
+    local vector Direction;
+    Direction = Bot.Acceleration;
+    Direction.Z = 0;
+    if (VSize(Direction) < 10)
+    {
+        Direction = Bot.Velocity;
+        Direction.Z = 0;
+        if (VSize(Direction) < 10 && Bot.MoveTimer > 0)
+        {
+            Direction = Bot.Destination - Bot.Location;
+            Direction.Z = 0;
+            if (VSize(Direction) < Bot.CollisionRadius)
+                return vect(0,0,0);
+        }
+    }
+    return Normal(Direction);
+}
+
+function bool WalkablePassPoint(Bots Bot, vector Point, out vector Goal)
+{
+    return FloorAt(Bot, Point, Goal) && Abs(Goal.Z - Bot.Location.Z) <= Bot.MaxStepHeight
+        && ClearBody(Bot, Bot.Location, Goal) && Bot.PointReachable(Goal) && SafeLanding(Bot, Goal);
+}
+
+function bool PassStep(Bots Bot, Bots Peer, vector Across, bool bCanJump,
+    out vector Goal, out ETerrainMove Terrain)
+{
+    local vector Direction, Away, Point;
+    local int Try;
+    local float Distance;
+
+    Away = Bot.Location - Peer.Location;
+    Away.Z = 0;
+    Away = Normal(Away);
+    Distance = FMax(95, (Bot.CollisionRadius + Peer.CollisionRadius) * 2.5);
+    for (Try = 0; Try < 2; Try++)
+    {
+        Direction = Normal(Across + Away * (0.25 + 0.95 * Try));
+        if (WalkablePassPoint(Bot, Bot.Location + Direction * Distance, Point))
+        {
+            Goal = Point;
+            Terrain = TM_None;
+            return true;
+        }
+    }
+    if (bCanJump)
+    {
+        Terrain = CheckTerrain(Bot, Normal(Across + Away * 0.4), FMin(108, Distance), Point);
+        if ((Terrain == TM_Jump || Terrain == TM_Climb) && SafeLanding(Bot, Point))
+        {
+            Goal = Point;
+            return true;
+        }
+    }
+    Terrain = TM_None;
+    return false;
+}
+
+function bool RetreatFromPeer(Bots Bot, vector Away, out vector Goal)
+{
+    return WalkablePassPoint(Bot, Bot.Location + Away * 215, Goal)
+        || WalkablePassPoint(Bot, Bot.Location + Away * 105, Goal);
+}
+
+function BeginPassing(Bots Bot, Bots Peer, out BotTrail Trail, vector Goal, bool bMove, ETerrainMove Terrain)
+{
+    Trail.PassingPeer = Peer;
+    Trail.PassingUntil = Level.TimeSeconds + 1.15;
+    Trail.RetryPassingAt = Level.TimeSeconds + 1.8;
+    Bot.bPauseForPassing = true;
+    if (Terrain != TM_None)
+        StartTerrain(Bot, Trail, Terrain, Goal);
+    else if (bMove)
+    {
+        Bot.Destination = Goal;
+        Bot.GotoState('PaydorTravel', 'Passing');
+    }
+    else
+    {
+        Bot.Velocity = vect(0,0,0);
+        Bot.GotoState('PaydorTravel', 'Hold');
+    }
+}
+
+function bool ResolvePassing(Bots Bot, out BotTrail Trail)
+{
+    local Bots Peer;
+    local int PeerSlot;
+    local vector Gap, Across, Goal, PeerGoal;
+    local ETerrainMove Terrain, PeerTerrain;
+    local bool bStep, bPeerStep;
+    local float Width, Range;
+
+    if (Bot.bPauseForPassing)
+    {
+        if (Level.TimeSeconds < Trail.PassingUntil && Trail.PassingPeer != None
+            && Trail.PassingPeer.Health > 0)
+            return true;
+        Bot.bPauseForPassing = false;
+        if (Bot.ValidEnemy() && !Bot.bHeadBallObjective && !Bot.bArenaPreparing)
+            Bot.GotoState('Charging');
+        else
+            Bot.GotoState('Roaming');
+    }
+
+    foreach RadiusActors(class'Bots', Peer, Bot.CollisionRadius + 115, Bot.Location)
+    {
+        if (Peer == Bot || Peer.Health <= 0 || Peer.bHidden || Peer.Physics != PHYS_Walking
+            || Peer.PlayerReplicationInfo == None
+            || Peer.bPauseForPassing || (Trail.PassingPeer == Peer && Level.TimeSeconds < Trail.RetryPassingAt)
+            || QueueZone(Bot.Region.Zone) != QueueZone(Peer.Region.Zone))
+            continue;
+        Gap = Peer.Location - Bot.Location;
+        if (Abs(Gap.Z) > 0.65 * (Bot.CollisionHeight + Peer.CollisionHeight))
+            continue;
+        Gap.Z = 0;
+        Range = VSize(Gap);
+        Width = Bot.CollisionRadius + Peer.CollisionRadius;
+        if (Range < 1 || Range > Width + 53 || !Bot.FastTrace(Peer.Location, Bot.Location))
+            continue;
+        Gap /= Range;
+        if (((WalkingDirection(Bot) - WalkingDirection(Peer)) Dot Gap) < 0.55)
+            continue;
+        if (Range > Width + 16 && (Bot.Enemy == Peer || Peer.Enemy == Bot)
+            && (Bot.InMeleeRange(Peer) || Peer.InMeleeRange(Bot)))
+            continue;
+        if ((Bot.Weapon != None && Bot.Weapon.IsInState('Swinging'))
+            || (Peer.Weapon != None && Peer.Weapon.IsInState('Swinging')))
+            continue;
+        PeerSlot = GetTrail(Peer);
+        if (PeerSlot < 0 || Trails[PeerSlot].Terrain != TM_None
+            || Trails[PeerSlot].Lift != None || Trails[PeerSlot].Door != None)
+            continue;
+
+        Across = Gap Cross vect(0,0,1);
+        // Each bot sees the same passing side in its own direction of travel.
+        bStep = PassStep(Bot, Peer, Across, false, Goal, Terrain);
+        bPeerStep = PassStep(Peer, Bot, -Across, false, PeerGoal, PeerTerrain);
+        if (!bStep && !bPeerStep)
+        {
+            bStep = PassStep(Bot, Peer, -Across, true, Goal, Terrain);
+            bPeerStep = PassStep(Peer, Bot, Across, !bStep, PeerGoal, PeerTerrain);
+        }
+        if (!bStep && !bPeerStep)
+        {
+            // In a one-bot-wide passage, give one bot time to back out before traffic resumes.
+            if (Bot.PlayerReplicationInfo.PlayerID < Peer.PlayerReplicationInfo.PlayerID)
+                bStep = RetreatFromPeer(Bot, -Gap, Goal);
+            bPeerStep = !bStep && RetreatFromPeer(Peer, Gap, PeerGoal);
+            if (!bStep && !bPeerStep)
+                bStep = RetreatFromPeer(Bot, -Gap, Goal);
+        }
+        if (bStep || bPeerStep)
+        {
+            BeginPassing(Bot, Peer, Trail, Goal, bStep, Terrain);
+            BeginPassing(Peer, Bot, Trails[PeerSlot], PeerGoal, bPeerStep, PeerTerrain);
+            return true;
+        }
+    }
+    return false;
+}
+
+function ResetArenaPreparation(out BotTrail Trail)
+{
+    Trail.ArenaPhase = AP_Weapon;
+    Trail.ArenaTarget = None;
+    Trail.MissedArenaTarget = None;
+    Trail.ArenaPhaseUntil = Level.TimeSeconds + 20;
+    Trail.NextArenaRoute = 0;
+}
+
+function Inventory FindArenaGear(Bots Bot, BotTrail Trail)
+{
+    local Inventory Item, Best;
+    local float Score, BestScore;
+
+    BestScore = 100000;
+    foreach AllActors(class'Inventory', Item)
+    {
+        if (Item == Trail.MissedArenaTarget || Item.Owner != None || Item.bHidden || !Item.IsInState('Pickup')
+            || ArenaZone(Item.Region.Zone) != None || !Bot.CanPickup(Item)
+            || (Trail.ArenaPhase == AP_Weapon && Weapon(Item) == None)
+            || (Trail.ArenaPhase == AP_Shield && Shield(Item) == None))
+            continue;
+        Score = VSize(Item.Location - Bot.Location);
+        if (!Bot.FastTrace(Item.Location, Bot.Location))
+            Score += 100;
+        if (Weapon(Item) != None && Weapon(Item).A_Defend == 'None')
+            Score += 450;
+        if (Score < BestScore)
+        {
+            Best = Item;
+            BestScore = Score;
+        }
+    }
+    return Best;
+}
+
+function Actor FindArenaQueue(Bots Bot)
+{
+    local NavigationPoint Point, BestPoint;
+    local QueueZone Zone, BestZone;
+    local float Distance, BestDistance;
+
+    BestDistance = 100000;
+    for (Point = Level.NavigationPointList; Point != None; Point = Point.NextNavigationPoint)
+        if (QueueZone(Point.Region.Zone) != None)
+        {
+            Distance = VSize(Point.Location - Bot.Location);
+            if (Distance < BestDistance)
+            {
+                BestPoint = Point;
+                BestDistance = Distance;
+            }
+        }
+    if (BestPoint != None)
+        return BestPoint;
+    foreach AllActors(class'QueueZone', Zone)
+        if (Zone.Region.Zone == Zone)
+        {
+            Distance = VSize(Zone.Location - Bot.Location);
+            if (Distance < BestDistance)
+            {
+                BestZone = Zone;
+                BestDistance = Distance;
+            }
+        }
+    return BestZone;
+}
+
+function WalkToArenaTarget(Bots Bot, Actor Target)
+{
+    local Actor Step;
+    local vector Goal;
+
+    if (Bot.ActorReachable(Target))
+        Goal = Target.Location;
+    else
+    {
+        // A pickup behind a wall is still a valid route goal on an authored path network.
+        Step = Bot.FindPathToward(Target,, true);
+        if (Step != None)
+            Goal = Step.Location;
+        else
+        {
+            FollowObjective(Bot, Target.Location);
+            return;
+        }
+    }
+    Bot.Destination = Goal;
+    Bot.GotoState('PaydorTravel', 'Moving');
+}
+
+function HoldArenaBot(Bots Bot)
+{
+    if (!Bot.IsInState('PaydorTravel') || Bot.Destination != Bot.Location)
+    {
+        Bot.Destination = Bot.Location;
+        Bot.Velocity = vect(0,0,0);
+        Bot.GotoState('PaydorTravel', 'Hold');
+    }
+}
+
+function bool PrepareArenaBot(PaydorArena Arena, Bots Bot, out BotTrail Trail)
+{
+    local Inventory Item;
+
+    if (Arena.GameState == ASTATE_DuringMatch && Arena.IsPlaying(Bot, 255)
+        && ArenaZone(Bot.Region.Zone) != None)
+    {
+        if (Bot.bArenaPreparing)
+        {
+            Bot.bArenaPreparing = false;
+            Bot.bArenaReadyToQueue = false;
+            Bot.GotoState('Roaming');
+        }
+        return false;
+    }
+    if (!Bot.bArenaPreparing || Trail.ArenaRestarts != Bot.ArenaRestarts)
+    {
+        ResetArenaPreparation(Trail);
+        Trail.ArenaRestarts = Bot.ArenaRestarts;
+        Bot.bArenaPreparing = true;
+        Bot.bArenaReadyToQueue = false;
+    }
+    Bot.Enemy = None;
+    if (Arena.IsPlaying(Bot, 255) || Arena.BotQueued(Bot))
+    {
+        HoldArenaBot(Bot);
+        return true;
+    }
+
+    if (Trail.ArenaPhase == AP_Weapon && (Bot.Weapon != None || Bot.BodyPartMissing(BODYPART_RARM1)
+        || Level.TimeSeconds >= Trail.ArenaPhaseUntil))
+    {
+        Trail.ArenaPhase = AP_Shield;
+        Trail.ArenaTarget = None;
+        Trail.MissedArenaTarget = None;
+        Trail.ArenaPhaseUntil = Level.TimeSeconds + 12;
+        Trail.NextArenaRoute = 0;
+    }
+    if (Trail.ArenaPhase == AP_Shield && (Bot.Shield != None || Bot.Weapon == None
+        || Bot.Weapon.A_Defend == 'None' || Bot.BodyPartMissing(BODYPART_LARM1)
+        || Level.TimeSeconds >= Trail.ArenaPhaseUntil))
+    {
+        Trail.ArenaPhase = AP_Queue;
+        Trail.ArenaTarget = FindArenaQueue(Bot);
+        Trail.ArenaPhaseUntil = Level.TimeSeconds + 8;
+        Trail.NextArenaRoute = 0;
+        Bot.bArenaReadyToQueue = true;
+    }
+    if (Trail.ArenaPhase == AP_Queue && (QueueZone(Bot.Region.Zone) != None
+        || Trail.ArenaTarget == None || Level.TimeSeconds >= Trail.ArenaPhaseUntil))
+    {
+        Arena.EnteredQueueZone(Bot);
+        HoldArenaBot(Bot);
+        return true;
+    }
+    if (Level.TimeSeconds < Trail.NextArenaRoute)
+        return true;
+    Trail.NextArenaRoute = Level.TimeSeconds + 0.65;
+
+    if (Trail.ArenaPhase != AP_Queue)
+    {
+        Item = Inventory(Trail.ArenaTarget);
+        if (Item == None || Item.Owner != None || Item.bHidden || !Item.IsInState('Pickup')
+            || Level.TimeSeconds >= Trail.ArenaTargetUntil)
+        {
+            Trail.MissedArenaTarget = Item;
+            Trail.ArenaTarget = FindArenaGear(Bot, Trail);
+            Trail.ArenaTargetUntil = Level.TimeSeconds + 6;
+        }
+        if (Trail.ArenaTarget == None)
+        {
+            // Maps may omit shields, or briefly hide a pickup while it respawns.
+            Trail.ArenaPhaseUntil = FMin(Trail.ArenaPhaseUntil, Level.TimeSeconds + 2.5);
+            HoldArenaBot(Bot);
+            return true;
+        }
+    }
+    WalkToArenaTarget(Bot, Trail.ArenaTarget);
+    return true;
+}
+
 function GuideBot(Bots Bot, out BotTrail Trail)
 {
     local Mover Lift;
@@ -888,6 +1252,14 @@ function GuideBot(Bots Bot, out BotTrail Trail)
     if (Bot.Physics != PHYS_Walking)
         return;
     RecordVisit(Bot, Trail);
+    if (ResolvePassing(Bot, Trail))
+    {
+        Trail.ProgressOrigin = Bot.Location;
+        Trail.LastProgress = Level.TimeSeconds;
+        return;
+    }
+    if (PaydorArena(Level.Game) != None && PrepareArenaBot(PaydorArena(Level.Game), Bot, Trail))
+        return;
     Enemy = Bot.Enemy;
     if (Enemy != None && Enemy.Health > 0 && Bot.InMeleeRange(Enemy) && Bot.LineOfSightTo(Enemy))
     {
@@ -976,7 +1348,8 @@ function Timer()
     for (Participant = Level.PawnList; Participant != None; Participant = Participant.NextPawn)
     {
         Bot = Bots(Participant);
-        if (Bot == None || Bot.bDeleteMe || Bot.Health <= 0 || Bot.bHidden || QueueZone(Bot.Region.Zone) != None)
+        if (Bot == None || Bot.bDeleteMe || Bot.Health <= 0 || Bot.bHidden
+            || Bot.PlayerReplicationInfo == None)
             continue;
         Slot = GetTrail(Bot);
         if (Slot >= 0)

@@ -27,10 +27,16 @@ function bool TooManyBots()
 function EnteredQueueZone(Pawn Fighter)
 {
     local int Slot;
+    if (Fighter == None || Fighter.PlayerReplicationInfo == None || maxArenaTeam == 0)
+        return;
     if (Bots(Fighter) != None)
+    {
+        if (!Bots(Fighter).bArenaReadyToQueue || IsPlaying(Fighter, 255))
+            return;
         for (Slot = 0; Slot < ArrayCount(RBArenaQueue); Slot++)
             if (RBArenaQueue[Slot].bUsed && RBArenaQueue[Slot].aPlayer == Fighter)
                 return;
+    }
     Super.EnteredQueueZone(Fighter);
 }
 
@@ -40,20 +46,36 @@ function LeftQueueZone(Pawn Fighter)
         Super.LeftQueueZone(Fighter);
 }
 
-function Timer()
+function bool BotQueued(Bots Fighter)
 {
-    local Pawn Fighter;
-    if (!bGameEnded && maxArenaTeam > 0)
-        for (Fighter = Level.PawnList; Fighter != None; Fighter = Fighter.NextPawn)
-            if (Bots(Fighter) != None && Fighter.Health > 0 && !Fighter.bHidden
-                && Fighter.PlayerReplicationInfo != None && !IsPlaying(Fighter, 255))
-                EnteredQueueZone(Fighter);
-    Super.Timer();
+    local int Slot;
+    for (Slot = 0; Slot < ArrayCount(RBArenaQueue); Slot++)
+        if (RBArenaQueue[Slot].bUsed && RBArenaQueue[Slot].aPlayer == Fighter)
+            return true;
+    return false;
+}
+
+function bool RestartPlayer(Pawn Fighter)
+{
+    if (Bots(Fighter) != None)
+    {
+        Bots(Fighter).bArenaPreparing = true;
+        Bots(Fighter).bArenaReadyToQueue = false;
+        Bots(Fighter).bPauseForPassing = false;
+        Bots(Fighter).ArenaRestarts++;
+    }
+    return Super.RestartPlayer(Fighter);
 }
 
 function EquipPawn(Pawn Fighter, PlayerInventory Loadout)
 {
     local Weapon StartingWeapon;
+    local int Slot;
+
+    // The base Arena loadout expects human pawns to support stowing each of these.
+    if (Bots(Fighter) != None)
+        for (Slot = 0; Slot < ArrayCount(Loadout.StowedWeapons); Slot++)
+            Loadout.StowedWeapons[Slot] = None;
     Super.EquipPawn(Fighter, Loadout);
     if (Bots(Fighter) == None || Fighter.Weapon != None || Fighter.BodyPartMissing(BODYPART_RARM1))
         return;
@@ -71,9 +93,11 @@ function EquipPawn(Pawn Fighter, PlayerInventory Loadout)
 function ReduceDamage(out int BluntDamage, out int SeverDamage, name DamageType, Pawn Injured, Pawn Attacker)
 {
     Super(RuneMultiPlayer).ReduceDamage(BluntDamage, SeverDamage, DamageType, Injured, Attacker);
-    if (!FriendlyFire && Injured != None && Attacker != None
+    if (Injured != None && Attacker != None && Injured != Attacker
         && Injured.PlayerReplicationInfo != None && Attacker.PlayerReplicationInfo != None
-        && Injured.PlayerReplicationInfo.Team == Attacker.PlayerReplicationInfo.Team)
+        && (GameState != ASTATE_DuringMatch || !IsPlaying(Injured, 255) || !IsPlaying(Attacker, 255)
+            || ArenaZone(Injured.Region.Zone) == None || ArenaZone(Attacker.Region.Zone) == None
+            || (!FriendlyFire && Injured.PlayerReplicationInfo.Team == Attacker.PlayerReplicationInfo.Team)))
     {
         BluntDamage = 0;
         SeverDamage = 0;

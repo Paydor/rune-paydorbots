@@ -3,9 +3,9 @@
 PaydorBots extends RuneBots v2b with bot respawns, team and objective play, and navigation on maps without authored waypoints. It works with Rune Gold, including the Gold Remastered setup used for testing.
 
 - **Deathmatch and Team Deathmatch.** Bots stay in the match and respawn after death.
-- **Arena.** Bots join the queue, enter duels and play for round wins.
+- **Arena.** Bots look for a weapon before picking up a compatible shield. They can look for routes to equipment out of sight, then enter the queue and wait for the fight. When a map offers no usable equipment or queue route, the bots can still take part.
 - **Headball.** Bots chase nearby visible heads. If they cannot see a loose head within reach, they look for an opponent and aim blade attacks at the head. They pick up heads even during combat and look for a clear shooting position about 5–15 metres from the nearest goal that can score for their team.
-- **Map navigation.** Bots use existing PathNodes and look for safe routes on maps without authored waypoints. They can jump short gaps, climb low ledges, step down to safe ground and use Rune's standard upward bounce zones. When they spend about eleven seconds in one small area, they look for a reachable waypoint about ten metres away, or five if the longer route is blocked. Custom scripted mechanisms can still require map-specific support.
+- **Map navigation.** Bots use existing PathNodes and look for safe routes on maps without authored waypoints. They make room when they meet in a passage, stepping aside or backing up so they can continue. They can jump short gaps, climb low ledges, step down to safe ground and use Rune's standard upward bounce zones. When they spend about eleven seconds in one small area, they look for a reachable waypoint about ten metres away, or five if the longer route is blocked. Custom scripted mechanisms can still require map-specific support.
 
 ## Install
 

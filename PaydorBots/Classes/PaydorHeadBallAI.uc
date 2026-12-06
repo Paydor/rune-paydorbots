@@ -503,7 +503,7 @@ event Tick(float DeltaTime)
                 RestoreWeapon(Bot, Bot.JointNamed(Bot.WeaponJoint));
             PickUpNearby(Bot);
         }
-        if (bDecide && Bot.Physics == PHYS_Walking)
+        if (bDecide && Bot.Physics == PHYS_Walking && !Bot.bPauseForPassing)
             Think(Bot);
     }
 }

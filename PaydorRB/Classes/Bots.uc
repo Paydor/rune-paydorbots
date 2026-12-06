@@ -5,6 +5,8 @@ var Weapon HeadBallStowedWeapon;
 var bool bHeadBallObjective;
 var bool bHeadBallHunt;
 var float HeadBallThrowUntil;
+var bool bArenaPreparing, bArenaReadyToQueue, bPauseForPassing;
+var int ArenaRestarts;
 
 const DEFAULT_TWEEN = 0.15;
 var string  EnemyStr;
@@ -31,6 +33,7 @@ function PreBeginPlay()
 {
     bIsPlayer = true;
     bIsHuman = true;
+    bArenaPreparing = Level.Game.IsA('PaydorArena');
     Super.PreBeginPlay();
     UpdateMovementSpeed();
 }
@@ -377,7 +380,7 @@ function CheckForEnemies()
     local float Dist,LeastDist;
     local float radius;
 
-    if (bHeadBallObjective)
+    if (bHeadBallObjective || bArenaPreparing || bPauseForPassing)
         return;
     ClosestEnemy=None;
     LeastDist=9999999.0;
@@ -431,7 +434,7 @@ function bool SetEnemy( Actor NewEnemy )
     local eAttitude newAttitude, oldAttitude;
     local float newStrength;
 
-    if (bHeadBallObjective)
+    if (bHeadBallObjective || bArenaPreparing || bPauseForPassing)
         return false;
     if (Enemy == pawn(NewEnemy))
         return true;
@@ -552,6 +555,9 @@ function eAttitude AttitudeTo(Pawn Other)
     local byte result;
     if ( Other.IsA('Spectator') )
         return ATTITUDE_Ignore;
+    if (Level.Game.IsA('PaydorArena') && (Other.Region.Zone.bNeutralZone || Region.Zone.bNeutralZone
+        || Other.PlayerReplicationInfo == None || Other.PlayerReplicationInfo.Team > 1))
+        return ATTITUDE_Ignore;
     if ( Level.Game.bTeamGame && (PlayerReplicationInfo.Team == Other.PlayerReplicationInfo.Team) )
         return ATTITUDE_Friendly;
 
@@ -592,6 +598,16 @@ function bool CanPickup(Inventory item)
     if (Health <= 0 || HeadBallItem != None
         || (LimbWeapon(item) != None && Level.Game.IsA('PaydorHeadBall')))
         return false;
+
+    if (bArenaPreparing)
+    {
+        if (Weapon(item) != None)
+            return Weapon == None && LimbWeapon(item) == None && !BodyPartMissing(BODYPART_RARM1);
+        if (Shield(item) != None)
+            return Shield == None && Weapon != None && Weapon.A_Defend != 'None'
+                && !BodyPartMissing(BODYPART_LARM1);
+        return false;
+    }
 
     if (item.IsA('Weapon') && (Health > 0) )
     {
@@ -2836,6 +2852,29 @@ CloseIn:
         }
     }
     Goto('Charge');
+}
+
+state PaydorTravel
+{
+    function HitWall(vector HitNormal, Actor Wall)
+    {
+        if (Mover(Wall) != None)
+            Mover(Wall).HandleDoor(Self);
+        MoveTimer = -1;
+    }
+
+Moving:
+    PlayMoving();
+    MoveTo(Destination);
+Hold:
+    Acceleration = vect(0,0,0);
+    PlayWaiting();
+    Stop;
+
+Passing:
+    PlayMoving();
+    MoveTo(Destination, 1.0);
+    Goto('Hold');
 }
 
 State Wandering

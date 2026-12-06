@@ -31,7 +31,7 @@ function ResetDeadPlayers()
     bBotReady = false;
     for(aPawn = Level.PawnList; aPawn != None; aPawn = aPawn.NextPawn)
     {
-        if( aPawn != None )
+        if (aPawn.PlayerReplicationInfo != None)
         {
             if(aPawn.PlayerReplicationInfo.Team == LTYPE_Champion)
                 RestartFighter(aPawn);
@@ -202,7 +202,6 @@ function EnteredQueueZone(Pawn aPawn)
 function RestartFighter(Pawn aPlayer)
 {
     local ArenaStart aStart;
-    local bool foundStart;
     local RunePlayer rPlayer;
 
     if(aPlayer == None)
@@ -216,9 +215,7 @@ function RestartFighter(Pawn aPlayer)
         aPlayer.RestartPlayer();
     aStart = FindArenaStart(aPlayer, aPlayer.PlayerReplicationInfo.Team);
 
-    foundStart = aPlayer.SetLocation(aStart.Location);
-
-    if(foundStart)
+    if (aStart != None && aPlayer.SetLocation(aStart.Location))
         SetArenaTeleportSpot(aStart, aPlayer);
 
     RestorePawnHealth(aPlayer);
@@ -234,8 +231,8 @@ function RestartFighter(Pawn aPlayer)
         rPlayer.CurrentRotation = rPlayer.Rotation;
     }
 
-    if(maxArenaTeam != 1)
-        rPlayer.DesiredColorAdjust = GetTeamVectorColor(GetListColor(aPlayer.PlayerReplicationInfo.Team));
+    if (maxArenaTeam != 1)
+        aPlayer.DesiredColorAdjust = GetTeamVectorColor(GetListColor(aPlayer.PlayerReplicationInfo.Team));
 }
 
 function bool RestartPlayer( pawn aPlayer )
@@ -423,7 +420,7 @@ function bool IsPlaying(Pawn aPawn, byte aType)
 {
     local int i;
 
-    if(aPawn != None)
+    if (aPawn != None && aPawn.PlayerReplicationInfo != None)
     {
         if(aType == 255 && (aPawn.PlayerReplicationInfo.Team == 0 || aPawn.PlayerReplicationInfo.Team == 1))
             return true;
