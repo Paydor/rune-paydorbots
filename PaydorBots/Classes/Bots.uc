@@ -6,11 +6,13 @@ var bool bHeadBallObjective;
 var bool bHeadBallHunt;
 var float HeadBallThrowUntil;
 var float NextWeaponThrowCheck;
+var float NextDeathmatchScan;
 var Pawn WeaponThrowTarget;
 var bool bArenaPreparing, bArenaReadyToQueue, bPauseForPassing;
 var int ArenaRestarts;
 
 const DEFAULT_TWEEN = 0.15;
+const DeathmatchSwitchMargin = 55;
 var string  EnemyStr;
 var Weapon  StowWeapon;
 var class<Weapon>   StartStowWeapon;
@@ -276,6 +278,13 @@ function Killed(pawn Killer, pawn Other, name damageType)
     {
         EnemyDropped = Enemy.Weapon;
         Enemy = None;
+        if (Level.Game.IsA('PaydorDeathMatch'))
+        {
+            NextDeathmatchScan = 0;
+            FindDeathmatchOpponent();
+            GotoState('Fighting');
+            return;
+        }
         if ( (Killer == self) && (OldEnemy == None) )
         {
             for ( aPawn=Level.PawnList; aPawn!=None; aPawn=aPawn.nextPawn )
@@ -375,6 +384,46 @@ function bool ValidEnemy()
     return (Enemy!=None && Enemy.Health>0 && !Enemy.bInvisible);
 }
 
+function bool IsDeathmatchOpponent(Pawn Other)
+{
+    return Other != None && Other != Self && Other.bIsPlayer && Other.Health > 0
+        && !Other.bHidden && !Other.bInvisible && Other.PlayerReplicationInfo != None
+        && !Other.PlayerReplicationInfo.bIsSpectator && !Other.IsA('Spectator');
+}
+
+function float DeathmatchTargetDistance(Pawn Other)
+{
+    local float Distance;
+    Distance = VSize(Other.Location - Location);
+    if (!LineOfSightTo(Other))
+        Distance += 320;
+    return Distance;
+}
+
+function bool FindDeathmatchOpponent()
+{
+    local Pawn Candidate, Closest;
+    local float Distance, BestDistance;
+
+    if (bPauseForPassing || Level.TimeSeconds < NextDeathmatchScan)
+        return false;
+    NextDeathmatchScan = Level.TimeSeconds + RandRange(0.65, 0.9);
+    BestDistance = FMin(SightRadius, 1600);
+    if (IsDeathmatchOpponent(Enemy))
+        BestDistance = FMin(BestDistance, DeathmatchTargetDistance(Enemy) - DeathmatchSwitchMargin);
+    for (Candidate = Level.PawnList; Candidate != None; Candidate = Candidate.NextPawn)
+        if (Candidate != Enemy && IsDeathmatchOpponent(Candidate))
+        {
+            Distance = VSize(Candidate.Location - Location);
+            if (Distance < BestDistance && LineOfSightTo(Candidate))
+            {
+                Closest = Candidate;
+                BestDistance = Distance;
+            }
+        }
+    return Closest != None && SetEnemy(Closest);
+}
+
 function CheckForEnemies()
 {
     local Pawn P, ClosestEnemy;
@@ -384,6 +433,11 @@ function CheckForEnemies()
 
     if (bHeadBallObjective || bArenaPreparing || bPauseForPassing)
         return;
+    if (Level.Game.IsA('PaydorDeathMatch'))
+    {
+        FindDeathmatchOpponent();
+        return;
+    }
     ClosestEnemy=None;
     LeastDist=9999999.0;
 
@@ -438,6 +492,14 @@ function bool SetEnemy( Actor NewEnemy )
 
     if (bHeadBallObjective || bArenaPreparing || bPauseForPassing)
         return false;
+    if (Level.Game.IsA('PaydorDeathMatch'))
+    {
+        if (!IsDeathmatchOpponent(Pawn(NewEnemy)))
+            return false;
+        if (Enemy != Pawn(NewEnemy) && IsDeathmatchOpponent(Enemy)
+            && DeathmatchTargetDistance(Pawn(NewEnemy)) + DeathmatchSwitchMargin >= DeathmatchTargetDistance(Enemy))
+            return false;
+    }
     if (Enemy == pawn(NewEnemy))
         return true;
 
@@ -522,7 +584,7 @@ function float AssessThreat( Pawn NewThreat )
         }
     }
 
-    if ( NewThreat.IsA('PlayerPawn') )
+    if (NewThreat.IsA('PlayerPawn') && !Level.Game.IsA('PaydorDeathMatch'))
         ThreatValue += 0.15;
 
     return ThreatValue;
@@ -838,7 +900,7 @@ State Roaming
         local actor BestPath;
         local inventory Inv, BestInv, KnowPath;
         local float Bestweight, NewWeight, DroppedDist;
-        local bool bCanReach;
+        local bool bCanReach, bPlainDeathmatch;
 
         foreach visiblecollidingactors(class'Inventory', Inv, 600)
             if ( Inv.IsInState('Pickup') && (Inv.Location.Z < Location.Z + MaxStepHeight + CollisionHeight) && CanPickup(Inv) )
@@ -904,7 +966,9 @@ State Roaming
 
         if ( Level.Game.IsA('RB_DeathMatch') && RB_DeathMatch(Level.Game).OneOnOne() )
         {
-            if ( (PlayerPawn(RoamTarget) != None) && !LineOfSightTo(RoamTarget) )
+            bPlainDeathmatch = Level.Game.IsA('PaydorDeathMatch');
+            if (((bPlainDeathmatch && IsDeathmatchOpponent(Pawn(RoamTarget)))
+                || (!bPlainDeathmatch && PlayerPawn(RoamTarget) != None)) && !LineOfSightTo(RoamTarget))
             {
                 BestPath = FindPathToward(RoamTarget,,true);
 
@@ -917,7 +981,9 @@ State Roaming
             else
             {
             for ( P=Level.PawnList; P!=None; P=P.NextPawn )
-                if ( P.bIsPlayer && P.IsA('PlayerPawn') && ((VSize(P.Location - Location) > 1500) || !LineOfSightTo(P)) )
+                if (((bPlainDeathmatch && IsDeathmatchOpponent(P))
+                    || (!bPlainDeathmatch && P.bIsPlayer && P.IsA('PlayerPawn')))
+                    && (VSize(P.Location - Location) > 1500 || !LineOfSightTo(P)))
                 {
                     BestPath = FindPathToward(P,,true);
 

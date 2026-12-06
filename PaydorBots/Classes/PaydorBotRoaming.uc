@@ -1492,6 +1492,11 @@ function GuideBot(Bots Bot, out BotTrail Trail)
         return;
     if (Bot.bHeadBallObjective)
         return;
+    if (Level.Game.IsA('PaydorDeathMatch')
+        && (Bot.IsInState('Roaming') || Bot.IsInState('Wandering') || Bot.IsInState('PaydorTravel')
+            || Bot.IsInState('Charging') || Bot.IsInState('Hunting'))
+        && Bot.FindDeathmatchOpponent())
+        return;
     Enemy = Bot.Enemy;
     if (Enemy != None && Enemy.Health > 0 && Bot.InMeleeRange(Enemy) && Bot.LineOfSightTo(Enemy))
     {
