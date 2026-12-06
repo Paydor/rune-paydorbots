@@ -8,7 +8,8 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGES = ("Arena", "HeadBall", "PaydorRB", "PaydorH", "PaydorBots")
+MOD_PACKAGES = ("PaydorRB", "PaydorH", "PaydorBots")
+PACKAGES = ("Arena", "HeadBall", "JunModel", "HallsOfValhalla", *MOD_PACKAGES)
 RESOURCE_DIRS = ("Textures", "Sounds", "Meshes", "Music")
 
 
@@ -21,7 +22,7 @@ def link_or_copy(source, destination):
 
 def build(game, output, launcher):
     system = game / "System"
-    for filename in ("UCC.exe", "Arena.u", "HeadBall.u"):
+    for filename in ("UCC.exe", "Arena.u", "HeadBall.u", "JunModel.u", "HallsOfValhalla.u"):
         if not (system / filename).is_file():
             raise SystemExit(f"Missing {system / filename}. Install Rune Gold.")
     ini = system / "RuneGoldRemastered" / "backup" / "Default.ini"
@@ -41,17 +42,18 @@ def build(game, output, launcher):
             if asset.is_file() and (asset.suffix.lower() in (".dll", ".u", ".int") or asset.name == "UCC.exe"):
                 if asset.name.lower() not in ("paydorbots.u", "paydorbots.int", "paydorrb.u", "paydorh.u") and not asset.is_symlink():
                     link_or_copy(asset, build_system / asset.name)
-        for name in ("PaydorRB.u", "PaydorH.u"):
-            link_or_copy(ROOT / "System" / name, build_system / name)
         for directory in RESOURCE_DIRS:
             if (game / directory).is_dir():
                 shutil.copytree(game / directory, staging / directory, copy_function=link_or_copy)
-        shutil.copytree(ROOT / "PaydorBots", staging / "PaydorBots")
+        for package in MOD_PACKAGES:
+            shutil.copytree(ROOT / package, staging / package)
         shutil.copyfile(ini.with_name("DefUser.ini"), build_system / "User.ini")
         (build_system / "MakePaydorBots.ini").write_bytes(("\r\n".join(settings) + "\r\n").encode("latin-1"))
         executable = "UCC.exe" if launcher else str(build_system / "UCC.exe")
         subprocess.run(launcher + [executable, "make", "ini=MakePaydorBots.ini"], cwd=build_system, check=True, timeout=120)
         output.parent.mkdir(parents=True, exist_ok=True)
+        for package in MOD_PACKAGES[:-1]:
+            shutil.copyfile(build_system / f"{package}.u", output.parent / f"{package}.u")
         shutil.copyfile(build_system / "PaydorBots.u", output)
 
 

@@ -3,6 +3,7 @@ class PaydorBotControl extends Info config(PaydorBots);
 var config int Quota;
 var config bool AutoFill;
 var config string BotNames[32];
+var config string FemaleBotNames[32];
 var int Target;
 
 var string PendingCommand;
@@ -62,30 +63,58 @@ function bool SpawnBot()
 
 function AssignRosterName(Pawn NewBot)
 {
-    local Pawn Participant;
-    local int Slot;
-    local string Candidate;
-    local bool bInUse;
+    local int Number;
+    local string Name;
 
+    if (NewBot.bIsFemale)
+        Name = DrawUnusedName(NewBot, true);
+    if (Name == "")
+        Name = DrawUnusedName(NewBot, false);
+    if (Name == "")
+        Name = DrawUnusedName(NewBot, false, true);
+    if (Name == "")
+    {
+        Number = NewBot.PlayerReplicationInfo.PlayerID;
+        do
+        {
+            Name = "Bot " $ Number;
+            Number++;
+        } until (NameIsAvailable(NewBot, Name));
+    }
+    Level.Game.ChangeName(NewBot, Name, false);
+}
+
+function string DrawUnusedName(Pawn NewBot, bool bFemaleRoster, optional bool bDefaultRoster)
+{
+    local int Slot, Available;
+    local string Candidate, Selected;
     for (Slot = 0; Slot < ArrayCount(BotNames); Slot++)
     {
-        Candidate = BotNames[Slot];
-        if (Candidate == "")
-            continue;
-        bInUse = false;
-        for (Participant = Level.PawnList; Participant != None; Participant = Participant.NextPawn)
-            if (Participant != NewBot && Participant.PlayerReplicationInfo != None
-                && Participant.PlayerReplicationInfo.PlayerName ~= Candidate)
-            {
-                bInUse = true;
-                break;
-            }
-        if (!bInUse)
+        if (bDefaultRoster)
+            Candidate = class'BotInfo'.default.BotNames[Slot];
+        else if (bFemaleRoster)
+            Candidate = FemaleBotNames[Slot];
+        else
+            Candidate = BotNames[Slot];
+        if (Candidate != "" && NameIsAvailable(NewBot, Candidate))
         {
-            Level.Game.ChangeName(NewBot, Candidate, false);
-            return;
+            Available++;
+            if (Rand(Available) == 0)
+                Selected = Candidate;
         }
     }
+    return Selected;
+}
+
+function bool NameIsAvailable(Pawn NewBot, string Candidate)
+{
+    local Pawn Participant;
+
+    for (Participant = Level.PawnList; Participant != None; Participant = Participant.NextPawn)
+        if (Participant != NewBot && Participant.PlayerReplicationInfo != None
+            && Participant.PlayerReplicationInfo.PlayerName ~= Candidate)
+            return false;
+    return true;
 }
 
 function bool IsBot(Pawn Participant)
