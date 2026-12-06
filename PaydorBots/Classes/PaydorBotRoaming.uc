@@ -147,7 +147,7 @@ function bool SafeLanding(Bots Bot, vector Point)
 
 function ETerrainMove CheckTerrain(Bots Bot, vector Direction, float Distance, out vector Goal)
 {
-    local vector Top, Floor, HitNormal, NearEdge, Apex;
+    local vector Top, Floor, HitNormal, NearEdge, Apex, Middle;
     local float Rise;
 
     Top = Bot.Location + Direction * Distance;
@@ -156,7 +156,7 @@ function ETerrainMove CheckTerrain(Bots Bot, vector Direction, float Distance, o
         return TM_None;
     Goal = Floor + vect(0,0,1) * (Bot.CollisionHeight + 3);
     Rise = Goal.Z - Bot.Location.Z;
-    if (Rise > 108 || Rise < -168 || Bot.PointReachable(Goal))
+    if (Rise > 108 || Rise < -168)
         return TM_None;
     if (!ClearBody(Bot, Goal, Goal + vect(0,0,12)))
         return TM_None;
@@ -168,6 +168,11 @@ function ETerrainMove CheckTerrain(Bots Bot, vector Direction, float Distance, o
             return TM_Drop;
         return TM_None;
     }
+    // PointReachable can include a native jump. Only reject terrain that is actually walkable.
+    Middle = Bot.Location + (Goal - Bot.Location) * 0.55;
+    if (Rise <= Bot.MaxStepHeight && ClearBody(Bot, Bot.Location, Goal)
+        && FloorAt(Bot, Middle, Floor) && Middle.Z - Floor.Z <= Bot.MaxStepHeight + 8)
+        return TM_None;
 
     // Check headroom over the lip and enough clear landing surface for the whole pawn.
     Apex = Bot.Location;
