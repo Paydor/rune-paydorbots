@@ -10,6 +10,9 @@ var float NextMatchScan;
 var Pawn WeaponThrowTarget;
 var bool bArenaPreparing, bArenaReadyToQueue, bPauseForPassing;
 var int ArenaRestarts;
+var float CombatTemperament, NextCombatManeuver, LastEnemySwing;
+var vector CombatStep;
+var Pawn CombatOpponent;
 
 const DEFAULT_TWEEN = 0.15;
 const MatchTargetSwitchMargin = 55;
@@ -39,6 +42,7 @@ function PreBeginPlay()
     bIsHuman = true;
     bArenaPreparing = Level.Game.IsA('PaydorArena');
     NextWeaponThrowCheck = Level.TimeSeconds + RandRange(10, 25);
+    CombatTemperament = FRand();
     Super.PreBeginPlay();
     UpdateMovementSpeed();
 }
@@ -190,24 +194,59 @@ function DoThrow()
     Thrown.Velocity = Launch;
 }
 
-function CheckWeaponDamage()
+function float CombatExperience()
 {
-    switch(Level.Game.Difficulty)
-    {
-    case 0:
-        break;
-    case 1:
-        Weapon.Damage *= 1.05;
-        break;
-    case 2:
-        Weapon.Damage *= 1.10;
-        break;
-    case 3:
-        Weapon.Damage *= 1.20;
-        break;
-    }
-    if (Weapon.Damage > 80)
-        Weapon.Damage = 80;
+    return FClamp(Level.Game.Difficulty / 3.0 + Skill * 0.1, 0, 1);
+}
+
+function float CombatReactionDelay()
+{
+    local float Experience;
+    if (CombatOpponent == Enemy)
+        return 0;
+    CombatOpponent = Enemy;
+    LastEnemySwing = -10;
+    Experience = CombatExperience();
+    return 0.09 + 0.38 * (1 - Experience) + FRand() * (0.08 + 0.16 * (1 - Experience));
+}
+
+function bool PlanCombatStep()
+{
+    local vector Away, Probe, Floor, SurfaceNormal, Side;
+    local float Reach, DesiredGap, Gap, Chance;
+
+    if (bHeadBallHunt || Physics != PHYS_Walking || Level.TimeSeconds < NextCombatManeuver)
+        return false;
+    if (Level.TimeSeconds - LastEnemySwing < 0.45 && !(Enemy.bSwingingHigh || Enemy.bSwingingLow))
+        return false;
+    Reach = CollisionRadius + Enemy.CollisionRadius + MeleeRange;
+    DesiredGap = Reach * (0.53 + 0.24 * CombatTemperament);
+    if (Weapon.MeleeType == MELEE_HAMMER)
+        DesiredGap += 14;
+    else if (Weapon.MeleeType == MELEE_NON_STOW)
+        DesiredGap -= 12;
+    Away = Location - Enemy.Location;
+    Away.Z = 0;
+    Gap = VSize(Away);
+    Away = Normal(Away);
+    Chance = 0.10 + 0.22 * CombatTemperament + 0.12 * CombatExperience();
+    if (FRand() > Chance)
+        return false;
+    Side = vect(0,0,1) Cross Away;
+    if (FRand() < 0.5)
+        Side *= -1;
+    Probe = Location + Side * (45 + 40 * CombatTemperament);
+    if (Gap < DesiredGap)
+        Probe += Away * FMin(42, DesiredGap - Gap);
+    if (Trace(Floor, SurfaceNormal, Probe - vect(0,0,95), Probe + vect(0,0,18), false) == None
+        || SurfaceNormal.Z < 0.7)
+        return false;
+    Probe = Floor + vect(0,0,1) * (CollisionHeight + 3);
+    if (Abs(Probe.Z - Location.Z) > MaxStepHeight || !PointReachable(Probe))
+        return false;
+    CombatStep = Probe;
+    NextCombatManeuver = Level.TimeSeconds + 1.15;
+    return true;
 }
 
 function DropWeapon()
@@ -1218,7 +1257,7 @@ ignores EnemyAcquired;
         if (EnemyIncidence != INC_FRONT)
             return false;
 
-        return (FRand() < BlockChance);
+        return FRand() < BlockChance * (0.42 + 0.4 * CombatExperience());
     }
 
     function bool CheckStrafeLeft()
@@ -1318,6 +1357,7 @@ ignores EnemyAcquired;
         if ((!Enemy.bSwingingHigh) && (!Enemy.bSwingingLow))
             return false;
 
+        LastEnemySwing = Level.TimeSeconds;
         GetEnemyProximity();
 
         if (EnemyDist>CollisionRadius+Enemy.CollisionRadius+Enemy.MeleeRange)
@@ -1468,29 +1508,27 @@ Fight:
 
     if(Weapon != None)
     {
-        CheckWeaponDamage();
-        if(LastAction != AA_LUNGE && FRand() < 0.2)
+        Sleep(CombatReactionDelay());
+        if (!CanAttackInReach(true) || Weapon == None)
+            GotoState('Charging', 'ResumeFromFighting');
+        if (InDangerFromAttack() && FRand() < 0.38 + 0.45 * CombatExperience())
+            Goto('Defend');
+        if (PlanCombatStep())
         {
+            if (CombatTemperament > 0.55 && CombatExperience() > 0.4)
+            {
+                TweenToMeleeHigh(0.08);
+                Sleep(0.12);
+                if (!ValidEnemy())
+                    GotoState('Charging', 'ResumeFromFighting');
+            }
             PlayMoving();
-            if(FRand() < 0.7)
-            {
-
-                bStopMoveIfCombatRange = false;
-                ActivateShield(true);
-                PlayBackup();
-                StrafeFacing(Location - vector(Rotation) * (CombatRange - EnemyDist), Enemy);
-                ActivateShield(false);
-                bStopMoveIfCombatRange = true;
-            }
-            else
-            {
-                bStopMoveIfCombatRange = false;
-                ActivateShield(true);
-                PlayStrafeRight();
-                StrafeFacing(Location + vector(Rotation + rot(0, 16384, 0)) * CombatRange, Enemy);
-                ActivateShield(false);
-                bStopMoveIfCombatRange = true;
-            }
+            bStopMoveIfCombatRange = false;
+            ActivateShield(true);
+            StrafeFacing(CombatStep, Enemy);
+            ActivateShield(false);
+            bStopMoveIfCombatRange = default.bStopMoveIfCombatRange;
+            Sleep(0.10 + CombatTemperament * 0.12);
         }
         else
         {
@@ -1501,7 +1539,8 @@ Fight:
             FinishAnim();
 
             if(Weapon != None && !bHeadBallHunt && CanAttackInReach(true)
-                && Weapon.A_AttackStandB != 'None' && FRand() < 0.5)
+                && Weapon.A_AttackStandB != 'None'
+                && FRand() < 0.30 + 0.28 * CombatExperience() + (1 - CombatTemperament) * 0.13)
             {
                 ClearSwipeArray();
                 PlayAnim(Weapon.A_AttackStandB, 1.0, 0.01);
@@ -1532,13 +1571,15 @@ Fight:
                 Weapon.DisableSwipeTrail();
         }
 
-        Sleep(TimeBetweenAttacks);
+        Sleep(TimeBetweenAttacks + (1 - CombatExperience()) * 0.16 + CombatTemperament * 0.08);
     }
     if(CanAttackInReach())
         Goto('Begin');
     GotoState('Charging', 'ResumeFromFighting');
 
 Defend:
+    if (!ValidEnemy())
+        GotoState('Charging', 'ResumeFromFighting');
     if (BlockRatherThanDodge())
     {
         Disable('Timer');
@@ -1546,7 +1587,7 @@ Defend:
         {
             ActivateShield(true);
             PlayBlockHigh(0.1);
-            Sleep(RandRange(1, 2));
+            Sleep(RandRange(0.28, 0.65));
             FinishAnim();
             ActivateShield(false);
         }
@@ -1554,7 +1595,7 @@ Defend:
         {
             ActivateShield(true);
             PlayBlockLow(0.1);
-            Sleep(RandRange(1, 2));
+            Sleep(RandRange(0.28, 0.65));
             FinishAnim();
             ActivateShield(false);
         }
@@ -2664,7 +2705,8 @@ ignores EnemyAcquired, SeePlayer, HearNoise;
         }
         else
         {
-            if ((Enemy.bSwingingHigh || Enemy.bSwingingLow) && InMeleeRange(Enemy) && LineOfSightTo(Enemy))
+            if (CombatOpponent == Enemy && (Enemy.bSwingingHigh || Enemy.bSwingingLow)
+                && InMeleeRange(Enemy) && LineOfSightTo(Enemy))
                 GotoState('Fighting', 'Defend');
             else if (CanAttackInReach())
                 GotoState('Fighting');

@@ -2,11 +2,11 @@
 
 PaydorBots extends RuneBots v2b with bot respawns, team and objective play, and navigation on maps without authored waypoints. It works with Rune Gold, including the Gold Remastered setup used for testing.
 
-- **Deathmatch and Team Deathmatch.** Bots and human opponents have the same targeting priority. In Team Deathmatch the bots actively seek the other team and switch sides when needed to even the teams. Existing bots make the switch without a respawn, and the balance stays within the configured fill target.
+- **Deathmatch and Team Deathmatch.** Bots and human opponents have the same targeting priority. In Team Deathmatch the bots spread out across opponents, look for a usable flank when a teammate is already pursuing the same opponent, and switch sides when needed to even the teams. Existing bots make the switch without a respawn, and the balance stays within the configured fill target.
 - **Arena.** Bots look for a weapon before picking up a compatible shield. They can look for routes to equipment out of sight, then enter the queue and wait for the fight. When a map offers no usable equipment or queue route, the bots can still take part.
-- **Headball.** Bots activate the ready switch for an all-bot team. Once the match starts they chase nearby visible heads or try to create one. They test several throw arcs for each eligible goal. When they cannot score from their current position, they look for a reachable throwing position or explore a new area and try again.
-- **Combat.** Bots swing within melee reach or just before a closing opponent enters reach. They occasionally throw a weapon at an opponent across a clear lane.
-- **Map navigation.** Bots use Rune's authored waypoints and build a shared graph of walkable ground as they explore. They use A* to route through that graph and reconsider blocked routes. They make room in passages, use lifts and levers, jump onto trampolines, steer toward a landing spot and estimate whether a drop is survivable. Custom scripted mechanisms can require map-specific support.
+- **Headball.** Bots activate the ready switch for an all-bot team. Once the match starts they chase nearby visible heads or try to create one. A teammate escorts a carrier and another can guard a goal if enough bots are available. Carriers compare reachable throwing positions and clear trajectories. After a miss, the team remembers that position and trajectory temporarily so the next attempt can use a different arc or spot.
+- **Combat.** Bots swing within melee reach or just before a closing opponent enters reach. They can feint, make room for a long weapon, sidestep or counter when their opponent finishes a swing. Higher difficulty improves reactions and defensive decisions. Weapon damage and bot health stay at their normal values. Bots occasionally throw a weapon across a clear lane.
+- **Map navigation.** Bots use Rune's authored waypoints and build a shared graph of walkable ground as they explore. They remember successful crossings at doors, lifts and jump pads for the current map. Each bot also remembers approaches that blocked its progress and gives repeated failures a longer cooldown. They make room in passages, use levers, steer toward a landing spot and estimate whether a drop is survivable. Custom scripted mechanisms can require map-specific support.
 
 ## Install
 
@@ -28,6 +28,8 @@ Open Rune's console during a PaydorBots match.
 | `mutate paydorbots removeall` | Remove all bots and pause automatic filling |
 | `mutate paydorbots quota 8` | Fill up to eight total participants, including humans |
 | `mutate paydorbots fill` | Resume filling to the saved quota |
+| `mutate paydorbots debug on` | Log routes, blocked approaches, learned crossings and Headball decisions for the current map |
+| `mutate paydorbots debug off` | Turn that logging off |
 
 If people join, bots make room so the total stays near the fill quota. One server slot stays open for a join. Setting a quota also turns automatic filling back on. Adding or removing one bot adjusts the current match. The saved automatic fill setting applies again on the next map.
 
@@ -67,9 +69,11 @@ FemaleBotNames[0]=Astrid
 
 Each roster accepts up to 64 entries, starting at index zero. PaydorBots chooses an unused name at random. A bot with a female character model first draws from `FemaleBotNames`. When the matching roster runs out of names, PaydorBots uses the general roster, built-in names and a numbered name if needed.
 
+Set `DebugNavigation=True` in the same section to enable the logs automatically on each map. Logging is off by default.
+
 For live changes, set `AdminPassword` under `[Engine.GameInfo]` in the server INI. Join the server, enter `adminlogin YOUR_PASSWORD` in the game console, and use the same `mutate paydorbots` commands listed above. Enter `adminlogout` when you finish. In Headball, a team with human players still signals readiness using its usual switch. An all-bot team that cannot reach its switch signals readiness after 55 seconds.
 
-You can also use Rune's engine console if your server administration tool exposes it. For example, `set PaydorBots.PaydorBotControl PendingCommand add` adds one bot. The same field accepts `remove`, `removeall`, `fill`, `status`, or `quota 8`. The server consumes each command once and writes the result to its log.
+You can also use Rune's engine console if your server administration tool exposes it. For example, `set PaydorBots.PaydorBotControl PendingCommand add` adds one bot. The same field accepts `remove`, `removeall`, `fill`, `status`, `quota 8`, `debug on` and `debug off`. The server consumes each command once and writes the result to its log.
 
 ## Build from source
 

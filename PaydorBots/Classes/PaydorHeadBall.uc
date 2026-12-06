@@ -109,6 +109,7 @@ function Killed(Pawn Killer, Pawn Victim, name DamageType)
 function ScoreHead(Pawn Scorer, int ScoreAmount, bool bRestoreHealth)
 {
     local int Part;
+    local PaydorHeadBallAI Controller;
     if (Bots(Scorer) == None)
     {
         Super.ScoreHead(Scorer, ScoreAmount, bRestoreHealth);
@@ -127,6 +128,11 @@ function ScoreHead(Pawn Scorer, int ScoreAmount, bool bRestoreHealth)
             Scorer.BodyPartHealth[Part] = Scorer.Default.BodyPartHealth[Part];
     }
     AddBotScore(Scorer, ScoreAmount);
+    foreach AllActors(class'PaydorHeadBallAI', Controller)
+    {
+        Controller.ConfirmGoal(Bots(Scorer));
+        break;
+    }
 }
 
 function ScoreLimb(Pawn Scorer)

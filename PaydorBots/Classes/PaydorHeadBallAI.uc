@@ -11,11 +11,35 @@ struct ShotApproach
     var vector Position, Origin, FailedPositions[3];
     var float ReplanAt, ProgressUntil, FailedUntil[3];
     var int NextFailure;
+    var HeadBallZone ShotGoal;
+    var vector ShotOrigin;
+    var int ShotArc;
+    var float ShotDeadline;
+};
+
+struct MissedShot
+{
+    var HeadBallZone Goal;
+    var vector Origin;
+    var int Arc;
+    var float RetryAt;
+};
+
+struct TeamSupport
+{
+    var Pawn Carrier;
+    var Bots Escort, Defender;
+    var HeadBallZone GuardGoal;
+    var vector Home;
+    var bool bGuardGoalChecked;
 };
 
 var ShotApproach Approaches[32];
+var MissedShot Misses[24];
+var TeamSupport Support[4];
+var int NextMiss;
 var PaydorBotRoaming Navigator;
-var float NextDecision;
+var float NextDecision, NextSupportPlan;
 var float ReadySince[4];
 
 event PostBeginPlay()
@@ -62,8 +86,6 @@ function bool SeekOpponent(Bots Bot)
 {
     local Pawn Candidate, Opponent;
     local float Distance, Closest;
-    local bool bSeverableHead;
-
     Closest = 10000000;
     for (Candidate = Level.PawnList; Candidate != None; Candidate = Candidate.NextPawn)
         if (IsOpponent(Bot, Candidate))
@@ -82,10 +104,15 @@ function bool SeekOpponent(Bots Bot)
     Bot.bHeadBallHunt = false;
     if (Opponent == None)
         return false;
-    bSeverableHead = !Opponent.BodyPartMissing(BODYPART_HEAD) && Opponent.BodyPartSeverable(BODYPART_HEAD);
-    Bot.bHeadBallHunt = bSeverableHead;
+    Bot.bHeadBallHunt = !Opponent.BodyPartMissing(BODYPART_HEAD) && Opponent.BodyPartSeverable(BODYPART_HEAD);
     if (!Bot.LineOfSightTo(Opponent))
         return MoveTowardObjective(Bot, Opponent);
+    Engage(Bot, Opponent);
+    return true;
+}
+
+function Engage(Bots Bot, Pawn Opponent)
+{
     Bot.Enemy = Opponent;
     if (!Bot.IsInState('Fighting') && !Bot.IsInState('Charging'))
     {
@@ -94,7 +121,6 @@ function bool SeekOpponent(Bots Bot)
         else
             Bot.GotoState('Charging');
     }
-    return true;
 }
 
 function bool ClearArc(Bots Bot, vector Start, vector Target, float Duration, out vector LaunchVelocity)
@@ -120,17 +146,21 @@ function bool ClearArc(Bots Bot, vector Start, vector Target, float Duration, ou
     return true;
 }
 
-function bool PlanThrow(Bots Bot, vector Start, vector Target, out vector LaunchVelocity)
+function bool PlanThrow(Bots Bot, vector Position, HeadBallZone Goal, out vector LaunchVelocity, out int Arc)
 {
+    local vector Start;
     local float Distance, Duration, Time;
     local int ArcIndex;
 
-    Distance = VSize(Target - Start);
+    Start = ThrowStart(Bot, Position, Goal.Location);
+    Distance = VSize(Goal.Location - Start);
     if (Distance > 1230 || Distance < 25)
         return false;
     Duration = FClamp(Distance / 840, 0.22, 1.15);
     for (ArcIndex = 0; ArcIndex < 5; ArcIndex++)
     {
+        if (MissedFrom(Goal, Position, ArcIndex))
+            continue;
         switch (ArcIndex)
         {
             case 0: Time = Duration; break;
@@ -139,10 +169,52 @@ function bool PlanThrow(Bots Bot, vector Start, vector Target, out vector Launch
             case 3: Time = Duration * 1.58; break;
             case 4: Time = Duration * 1.95; break;
         }
-        if (ClearArc(Bot, Start, Target, FClamp(Time, 0.17, 1.5), LaunchVelocity))
+        if (ClearArc(Bot, Start, Goal.Location, FClamp(Time, 0.17, 1.5), LaunchVelocity))
+        {
+            Arc = ArcIndex;
             return true;
+        }
     }
     return false;
+}
+
+function bool MissedFrom(HeadBallZone Goal, vector Position, optional int Arc, optional bool bAnyArc)
+{
+    local int Index;
+    for (Index = 0; Index < ArrayCount(Misses); Index++)
+        if (Misses[Index].Goal == Goal && Misses[Index].RetryAt > Level.TimeSeconds
+            && (bAnyArc || Misses[Index].Arc == Arc)
+            && VSize2D(Misses[Index].Origin - Position) < 90
+            && Abs(Misses[Index].Origin.Z - Position.Z) < 50)
+            return true;
+    return false;
+}
+
+function RememberMiss(out ShotApproach Approach)
+{
+    Misses[NextMiss].Goal = Approach.ShotGoal;
+    Misses[NextMiss].Origin = Approach.ShotOrigin;
+    Misses[NextMiss].Arc = Approach.ShotArc;
+    Misses[NextMiss].RetryAt = Level.TimeSeconds + 26;
+    NextMiss = (NextMiss + 1) % ArrayCount(Misses);
+    if (GetNavigator() != None && Navigator.bDebugRoutes)
+        Log(Approach.Carrier $ " miss goal=" $ Approach.ShotGoal $ " from=" $ Approach.ShotOrigin
+            $ " arc=" $ Approach.ShotArc, 'PaydorHeadBall');
+    Approach.ShotGoal = None;
+}
+
+function ConfirmGoal(Bots Bot)
+{
+    local int Slot;
+    for (Slot = 0; Slot < ArrayCount(Approaches); Slot++)
+        if (Approaches[Slot].Carrier == Bot && Approaches[Slot].ShotGoal != None)
+        {
+            if (GetNavigator() != None && Navigator.bDebugRoutes)
+                Log(Bot $ " scored goal=" $ Approaches[Slot].ShotGoal $ " from=" $ Approaches[Slot].ShotOrigin
+                    $ " arc=" $ Approaches[Slot].ShotArc, 'PaydorHeadBall');
+            Approaches[Slot].ShotGoal = None;
+            return;
+        }
 }
 
 function vector ThrowStart(Bots Bot, vector Position, vector Target)
@@ -202,16 +274,13 @@ function DropCarriedBall(Bots Bot)
     Ball.Velocity = vect(0,0,45);
 }
 
-function bool ThrowAtGoal(Bots Bot, LimbWeapon Ball, HeadBallZone Goal)
+function bool ThrowAtGoal(Bots Bot, LimbWeapon Ball, HeadBallZone Goal, vector LaunchVelocity)
 {
     local int Hand;
     local rotator Facing;
-    local vector Start, LaunchVelocity;
+    local vector Start;
 
     Start = ThrowStart(Bot, Bot.Location, Goal.Location);
-    if (!PlanThrow(Bot, Start, Goal.Location, LaunchVelocity))
-        return false;
-
     Hand = Bot.JointNamed(Bot.WeaponJoint);
     Bot.DetachActorFromJoint(Hand);
     if (!Ball.SetLocation(Start))
@@ -246,13 +315,15 @@ function int ApproachSlot(Bots Bot)
     {
         if (Approaches[Index].Carrier == Bot)
             return Index;
-        if (Empty < 0 && (Approaches[Index].Carrier == None || Approaches[Index].Carrier.bDeleteMe))
+        if (Empty < 0 && (Approaches[Index].Carrier == None || Approaches[Index].Carrier.bDeleteMe)
+            && Approaches[Index].ShotGoal == None)
             Empty = Index;
     }
     if (Empty >= 0)
     {
         Approaches[Empty].Carrier = Bot;
         Approaches[Empty].Goal = None;
+        Approaches[Empty].Ball = None;
     }
     return Empty;
 }
@@ -263,7 +334,7 @@ function ConsiderShotPosition(Bots Bot, HeadBallZone Goal, PaydorBotRoaming Roam
     local vector Velocity, RouteStep;
     local float Cost, Range;
     local Actor Step;
-    local int Index;
+    local int Index, Arc;
 
     if (VSize(Bot.Location - Position) < 46)
         return;
@@ -272,8 +343,10 @@ function ConsiderShotPosition(Bots Bot, HeadBallZone Goal, PaydorBotRoaming Roam
             return;
     Range = VSize2D(Goal.Location - Position);
     Cost = VSize(Bot.Location - Position) + Abs(Range - 385) * 0.19;
+    if (MissedFrom(Goal, Position,, true))
+        Cost += 170;
     if (Cost >= BestCost || !Roaming.SafeLanding(Bot, Position)
-        || !PlanThrow(Bot, ThrowStart(Bot, Position, Goal.Location), Goal.Location, Velocity))
+        || !PlanThrow(Bot, Position, Goal, Velocity, Arc))
         return;
     if (!Bot.PointReachable(Position))
     {
@@ -283,7 +356,7 @@ function ConsiderShotPosition(Bots Bot, HeadBallZone Goal, PaydorBotRoaming Roam
         if (Roaming.bHasPaths)
             Step = Bot.FindPathTo(Position,, true);
         if (Step == None && (Roaming.Navigation == None
-            || !Roaming.Navigation.FindRoute(Roaming, Bot, Position, RouteStep,,, true)))
+            || !Roaming.Navigation.FindRoute(Roaming, Bot, Position, RouteStep, true, Roaming.GetTrail(Bot))))
             return;
         Cost += 205;
     }
@@ -403,22 +476,54 @@ function FollowShotPlan(Bots Bot, LimbWeapon Ball, PaydorBotRoaming Roaming, out
 
 function bool CanScore(Bots Bot, HeadBallZone Goal)
 {
-    if (Goal.bTeamBonus && Goal.TeamNumber == Bot.PlayerReplicationInfo.Team)
+    return GoalAllowsTeam(Goal, Bot.PlayerReplicationInfo.Team);
+}
+
+function bool GoalAllowsTeam(HeadBallZone Goal, int Team)
+{
+    if (Goal.bTeamBonus && Goal.TeamNumber == Team)
         return Goal.TeamBonusScore > 0;
-    return Goal.ScoreAmount > 0 && (!Goal.bTeamOnly || Goal.TeamNumber == Bot.PlayerReplicationInfo.Team);
+    return Goal.ScoreAmount > 0 && (!Goal.bTeamOnly || Goal.TeamNumber == Team);
 }
 
 function CarryToGoal(Bots Bot, LimbWeapon Ball)
 {
-    local HeadBallZone Goal;
+    local HeadBallZone Goal, BestGoal;
     local PaydorBotRoaming Roaming;
-    local int Slot;
+    local vector Launch, BestLaunch;
+    local int Slot, Arc, BestArc;
+    local float Score, BestScore;
 
-    foreach AllActors(class'HeadBallZone', Goal)
-        if (CanScore(Bot, Goal) && ThrowAtGoal(Bot, Ball, Goal))
-            return;
-    Roaming = GetNavigator();
     Slot = ApproachSlot(Bot);
+    if (Slot >= 0 && Approaches[Slot].ShotGoal != None)
+        return;
+    BestScore = 10000000;
+    foreach AllActors(class'HeadBallZone', Goal)
+        if (CanScore(Bot, Goal) && PlanThrow(Bot, Bot.Location, Goal, Launch, Arc))
+        {
+            Score = VSize(Bot.Location - Goal.Location) + VSize(Launch) * 0.20;
+            if (MissedFrom(Goal, Bot.Location,, true))
+                Score += 140;
+            if (Score < BestScore)
+            {
+                BestScore = Score;
+                BestGoal = Goal;
+                BestArc = Arc;
+                BestLaunch = Launch;
+            }
+        }
+    if (BestGoal != None && ThrowAtGoal(Bot, Ball, BestGoal, BestLaunch))
+    {
+        if (Slot >= 0)
+        {
+            Approaches[Slot].ShotGoal = BestGoal;
+            Approaches[Slot].ShotOrigin = Bot.Location;
+            Approaches[Slot].ShotArc = BestArc;
+            Approaches[Slot].ShotDeadline = Level.TimeSeconds + 2.0;
+        }
+        return;
+    }
+    Roaming = GetNavigator();
     if (Roaming != None && Slot >= 0)
         FollowShotPlan(Bot, Ball, Roaming, Approaches[Slot]);
 }
@@ -564,6 +669,194 @@ function Head FindVisibleHead(Bots Bot)
     return BestHead;
 }
 
+function bool ActiveParticipant(Pawn Participant)
+{
+    return Participant != None && Participant.bIsPlayer && Participant.Health > 0 && !Participant.bHidden
+        && Participant.PlayerReplicationInfo != None && !Participant.PlayerReplicationInfo.bIsSpectator
+        && Participant.PlayerReplicationInfo.Team < ArrayCount(Support);
+}
+
+function FindGuardGoal(int Team, out TeamSupport Roles)
+{
+    local HBGamePump Switch;
+    local PlayerStart Start;
+    local HeadBallZone Goal;
+    local PaydorHeadBall Game;
+    local float Score, Best;
+    local int Rival;
+
+    Roles.Home = Roles.Carrier.Location;
+    foreach AllActors(class'PlayerStart', Start)
+        if (Start.TeamNumber == Team && Start.bEnabled)
+        {
+            Roles.Home = Start.Location;
+            break;
+        }
+    foreach AllActors(class'HBGamePump', Switch)
+        if (Switch.TeamNumber == Team && !Switch.bAdminOverride)
+        {
+            Roles.Home = Switch.Location;
+            break;
+        }
+    Roles.GuardGoal = None;
+    Roles.bGuardGoalChecked = true;
+    Game = PaydorHeadBall(Level.Game);
+    Best = 10000000;
+    foreach AllActors(class'HeadBallZone', Goal)
+        for (Rival = 0; Rival < Game.MaxTeams; Rival++)
+            if (Rival != Team && Game.TeamSupported[Rival] != 0 && GoalAllowsTeam(Goal, Rival))
+            {
+                Score = VSize(Roles.Home - Goal.Location);
+                if (Score < Best)
+                {
+                    Best = Score;
+                    Roles.GuardGoal = Goal;
+                }
+                break;
+            }
+}
+
+function AssignSupport()
+{
+    local Pawn Participant;
+    local Bots Bot;
+    local Bots PreviousEscort[4], PreviousDefender[4];
+    local int Team;
+    local float Distance, EscortDistance[4], GuardDistance[4];
+
+    for (Team = 0; Team < ArrayCount(Support); Team++)
+    {
+        Support[Team].Carrier = None;
+        PreviousEscort[Team] = Support[Team].Escort;
+        PreviousDefender[Team] = Support[Team].Defender;
+        Support[Team].Escort = None;
+        Support[Team].Defender = None;
+        EscortDistance[Team] = 10000000;
+        GuardDistance[Team] = 10000000;
+    }
+    for (Participant = Level.PawnList; Participant != None; Participant = Participant.NextPawn)
+        if (ActiveParticipant(Participant))
+        {
+            Bot = Bots(Participant);
+            Team = Participant.PlayerReplicationInfo.Team;
+            if (Head(Participant.Weapon) != None || (Bot != None && Bot.HeadBallItem != None))
+                Support[Team].Carrier = Participant;
+        }
+    for (Participant = Level.PawnList; Participant != None; Participant = Participant.NextPawn)
+        if (ActiveParticipant(Participant) && Bots(Participant) != None)
+        {
+            Team = Participant.PlayerReplicationInfo.Team;
+            if (Support[Team].Carrier == None || Participant == Support[Team].Carrier || Bots(Participant).HeadBallItem != None)
+                continue;
+            Distance = VSize(Participant.Location - Support[Team].Carrier.Location);
+            if (Participant == PreviousEscort[Team])
+                Distance -= 100;
+            if (Distance < EscortDistance[Team])
+            {
+                Support[Team].Escort = Bots(Participant);
+                EscortDistance[Team] = Distance;
+            }
+        }
+    for (Team = 0; Team < ArrayCount(Support); Team++)
+        if (Support[Team].Escort != None && !Support[Team].bGuardGoalChecked)
+            FindGuardGoal(Team, Support[Team]);
+    for (Participant = Level.PawnList; Participant != None; Participant = Participant.NextPawn)
+        if (ActiveParticipant(Participant) && Bots(Participant) != None)
+        {
+            Team = Participant.PlayerReplicationInfo.Team;
+            if (Support[Team].Escort == None || Support[Team].GuardGoal == None || Participant == Support[Team].Carrier
+                || Participant == Support[Team].Escort || Bots(Participant).HeadBallItem != None)
+                continue;
+            Distance = VSize(Participant.Location - Support[Team].GuardGoal.Location);
+            if (Participant == PreviousDefender[Team])
+                Distance -= 150;
+            if (Distance < GuardDistance[Team])
+            {
+                Support[Team].Defender = Bots(Participant);
+                GuardDistance[Team] = Distance;
+            }
+        }
+}
+
+function bool SupportCarrier(Bots Bot, TeamSupport Roles, PaydorBotRoaming Roaming)
+{
+    local vector Anchor, Forward, Side, Goal, Floor, SurfaceNormal;
+    local Pawn Opponent, Target;
+    local float Distance, Best;
+    local name Role;
+
+    if (!ActiveParticipant(Roles.Carrier)
+        || (Head(Roles.Carrier.Weapon) == None
+            && (Bots(Roles.Carrier) == None || Bots(Roles.Carrier).HeadBallItem == None)))
+        return false;
+    if (Bot == Roles.Escort)
+    {
+        Anchor = Roles.Carrier.Location;
+        Forward = Roles.Carrier.Velocity;
+        Forward.Z = 0;
+        if (VSize(Forward) < 40)
+            Forward = vector(Roles.Carrier.Rotation);
+        Forward.Z = 0;
+        Forward = Normal(Forward);
+        Side = vect(0,0,1) Cross Forward;
+        Goal = Anchor + Side * 120 - Forward * 90;
+        Role = 'Escort';
+    }
+    else if (Bot == Roles.Defender)
+    {
+        Forward = Roles.Home - Roles.GuardGoal.Location;
+        Forward.Z = 0;
+        Forward = Normal(Forward);
+        Side = vect(0,0,1) Cross Forward;
+        Anchor = Roles.GuardGoal.Location + Forward * 185;
+        Goal = Anchor + Side * (95 - 190 * (int(Level.TimeSeconds / 4) % 2));
+        if (Bot.Trace(Floor, SurfaceNormal, Goal - vect(0,0,1200), Goal + vect(0,0,35), false) != None
+            && SurfaceNormal.Z >= 0.7)
+        {
+            Goal.Z = Floor.Z + Bot.CollisionHeight + 3;
+            Anchor.Z = Goal.Z;
+        }
+        Role = 'DefendGoal';
+    }
+    else
+        return false;
+    Best = 10000000;
+    for (Opponent = Level.PawnList; Opponent != None; Opponent = Opponent.NextPawn)
+        if (IsOpponent(Bot, Opponent) && VSize(Opponent.Location - Bot.Location) < 390
+            && VSize(Opponent.Location - Anchor) < 470 && Bot.LineOfSightTo(Opponent))
+        {
+            Distance = VSize(Opponent.Location - Anchor);
+            if (Distance < Best)
+            {
+                Best = Distance;
+                Target = Opponent;
+            }
+        }
+    Bot.bHeadBallHunt = false;
+    if (Target != None)
+    {
+        Engage(Bot, Target);
+        return true;
+    }
+    if (!Roaming.FloorAt(Bot, Goal, Floor) || !Roaming.SafeLanding(Bot, Floor))
+    {
+        if (Bot == Roles.Escort && VSize(Bot.Location - Anchor) > 180)
+            return MoveTowardObjective(Bot, Roles.Carrier);
+        return false;
+    }
+    Goal = Floor;
+    Roaming.DebugDecision(Bot, Role, Goal);
+    Bot.bHeadBallObjective = true;
+    Bot.Enemy = None;
+    if (VSize(Bot.Location - Goal) < 72)
+    {
+        if (VSize(Bot.Velocity) > 25)
+            Roaming.HoldPosition(Bot);
+        return true;
+    }
+    return Roaming.FollowObjective(Bot, Goal);
+}
+
 function Think(Bots Bot)
 {
     local LimbWeapon Ball;
@@ -574,6 +867,13 @@ function Think(Bots Bot)
         CarryToGoal(Bot, Bot.HeadBallItem);
         return;
     }
+    Bot.bHeadBallObjective = false;
+    if (Bot.IsInState('WeaponToss'))
+        return;
+    Roaming = GetNavigator();
+    if (Roaming != None && Bot.PlayerReplicationInfo.Team < ArrayCount(Support)
+        && SupportCarrier(Bot, Support[Bot.PlayerReplicationInfo.Team], Roaming))
+        return;
     if (!Bot.BodyPartMissing(BODYPART_RARM1))
     {
         Ball = FindVisibleHead(Bot);
@@ -586,9 +886,6 @@ function Think(Bots Bot)
         }
     }
     Bot.bHeadBallObjective = false;
-    if (Bot.IsInState('WeaponToss'))
-        return;
-    Roaming = GetNavigator();
     if (Roaming != None && Roaming.ContinueTraversal(Bot))
         return;
     SeekOpponent(Bot);
@@ -600,13 +897,24 @@ event Tick(float DeltaTime)
     local Pawn Participant;
     local Bots Bot;
     local bool bDecide;
+    local int Index;
 
     Game = PaydorHeadBall(Level.Game);
     if (Game == None || Game.bGameEnded || Level.NextURL != "")
         return;
     bDecide = Level.TimeSeconds >= NextDecision;
     if (bDecide)
+    {
         NextDecision = Level.TimeSeconds + 0.25;
+        if (Game.bGameStarted && Level.TimeSeconds >= NextSupportPlan)
+        {
+            NextSupportPlan = Level.TimeSeconds + 0.7;
+            AssignSupport();
+        }
+        for (Index = 0; Index < ArrayCount(Approaches); Index++)
+            if (Approaches[Index].ShotGoal != None && Level.TimeSeconds >= Approaches[Index].ShotDeadline)
+                RememberMiss(Approaches[Index]);
+    }
     for (Participant = Level.PawnList; Participant != None; Participant = Participant.NextPawn)
     {
         Bot = Bots(Participant);

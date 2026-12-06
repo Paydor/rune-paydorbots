@@ -112,6 +112,7 @@ function bool AddBot()
     local ValhallaBot NewBot;
     local int BotN, DesiredTeam;
 
+    Difficulty = BotConfig.Difficulty;
     BotN = BotConfig.ChooseBotInfo();
 
     StartSpot = FindPlayerStart(None, 255);
@@ -125,24 +126,6 @@ function bool AddBot()
 
     if ( NewBot == None )
         return false;
-
-    switch(Difficulty)
-    {
-    case 0:
-        break;
-    case 1:
-        NewBot.Strength *= 1.2;
-        NewBot.Health *= 1.2;
-        break;
-    case 2:
-        NewBot.Strength *= 1.5;
-        NewBot.Health *= 1.5;
-        break;
-    case 3:
-        NewBot.Strength *= 2.0;
-        NewBot.Health *= 2.0;
-        break;
-    }
 
     if ( (bHumansOnly || Level.bHumansOnly) && !NewBot.bIsHuman )
     {

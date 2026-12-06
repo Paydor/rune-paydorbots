@@ -330,24 +330,6 @@ function bool AddBot()
 
     NewBot = Spawn(BotConfig.GetBotClass(BotN),,,StartSpot.Location,StartSpot.Rotation);
 
-    switch(Difficulty)
-    {
-    case 0:
-        break;
-    case 1:
-        NewBot.Strength *= 1.2;
-        NewBot.Health *= 1.2;
-        break;
-    case 2:
-        NewBot.Strength *= 1.5;
-        NewBot.Health *= 1.5;
-        break;
-    case 3:
-        NewBot.Strength *= 2.0;
-        NewBot.Health *= 2.0;
-        break;
-    }
-
     if ( NewBot == None )
         return false;
 

@@ -2,6 +2,7 @@ class PaydorBotControl extends Info config(PaydorBots);
 
 var config int Quota;
 var config bool AutoFill;
+var config bool DebugNavigation;
 var config string BotNames[64];
 var config string FemaleBotNames[64];
 var int Target;
@@ -14,7 +15,6 @@ static function Start(GameInfo Game)
     local PaydorBotCommands Commands;
 
     Control = Game.Spawn(class'PaydorBotControl');
-    Game.Spawn(class'PaydorBotRoaming');
     if (Control == None || Game.BaseMutator == None)
         return;
     Commands = Game.Spawn(class'PaydorBotCommands');
@@ -128,7 +128,11 @@ function bool IsBot(Pawn Participant)
 
 event PostBeginPlay()
 {
+    local PaydorBotRoaming Roaming;
     Super.PostBeginPlay();
+    Roaming = Spawn(class'PaydorBotRoaming');
+    if (Roaming != None)
+        Roaming.bDebugRoutes = DebugNavigation;
     if (AutoFill)
         Target = Quota;
     SetTimer(0.5, true);
@@ -265,9 +269,20 @@ function string HandleCommand(string Command)
     local string Number;
     local bool bChanged;
     local int QuotaValue;
+    local PaydorBotRoaming Roaming;
 
     switch (Caps(Command))
     {
+        case "DEBUG ON":
+        case "DEBUG OFF":
+            foreach AllActors(class'PaydorBotRoaming', Roaming)
+            {
+                Roaming.bDebugRoutes = Command ~= "debug on";
+                if (Roaming.bDebugRoutes)
+                    return "PaydorBots: navigation debug logging enabled for this map.";
+                return "PaydorBots: navigation debug logging disabled for this map.";
+            }
+            return "PaydorBots: navigator unavailable.";
         case "STATUS":
             break;
         case "ADD":
@@ -294,7 +309,7 @@ function string HandleCommand(string Command)
                 bChanged = Change("quota", QuotaValue);
             }
             else
-                return "PaydorBots commands: status, add, remove, removeall, fill, quota N";
+                return "PaydorBots commands: status, add, remove, removeall, fill, quota N, debug on, debug off";
     }
     if (!(Command ~= "status") && !bChanged)
         return "PaydorBots: command could not be completed.";

@@ -10,7 +10,15 @@ struct Waypoint
     var int LinkCount;
 };
 
+struct Crossing
+{
+    var Actor Mechanism;
+    var vector Entry, Exit;
+};
+
 var Waypoint MapPoints[224];
+var Crossing Crossings[48];
+var int NextCrossing;
 var int PointCount;
 var float Costs[224];
 var int FirstStep[224];
@@ -65,7 +73,7 @@ function Observe(PaydorBotRoaming Roaming, Bots Bot, vector Ground)
 }
 
 function bool FindRoute(PaydorBotRoaming Roaming, Bots Bot, vector Target, out vector Step,
-    optional float ExcludeUntil, optional vector ExcludedStep, optional bool bRequireComplete)
+    optional bool bRequireComplete, optional int TrailSlot)
 {
     local int Index, Neighbor, Current, Link, Visits, Best;
     local float Estimate, CurrentCost, Score, BestScore, StartDistance;
@@ -82,8 +90,8 @@ function bool FindRoute(PaydorBotRoaming Roaming, Bots Bot, vector Target, out v
         Costs[Index] = 10000000;
         Position = MapPoints[Index].Position;
         Score = VSize(Position - Feet);
-        if (Score < 40 || Score > LinkDistance || (Level.TimeSeconds < ExcludeUntil
-            && VSize(Position - ExcludedStep) < 65))
+        if (Score < 40 || Score > LinkDistance
+            || (TrailSlot >= 0 && Roaming.RoutePenalty(TrailSlot, Feet, Position) > 0))
             continue;
         if (Walkable(Roaming, Bot, Feet, Position))
             Costs[Index] = Score;
@@ -136,6 +144,55 @@ function bool FindRoute(PaydorBotRoaming Roaming, Bots Bot, vector Target, out v
         return false;
     Step = MapPoints[FirstStep[Best]].Position;
     return true;
+}
+
+function RememberCrossing(PaydorBotRoaming Roaming, Bots Bot, Actor Mechanism, vector Entry, vector Exit)
+{
+    local int Index;
+
+    if (Mechanism == None || VSize(Exit - Entry) < 75 || !Roaming.SafeLanding(Bot, Exit))
+        return;
+    Observe(Roaming, Bot, Exit);
+    for (Index = 0; Index < ArrayCount(Crossings); Index++)
+        if (Crossings[Index].Mechanism == Mechanism
+            && VSize(Crossings[Index].Entry - Entry) < 135 && VSize(Crossings[Index].Exit - Exit) < 150)
+            return;
+    Crossings[NextCrossing].Mechanism = Mechanism;
+    Crossings[NextCrossing].Entry = Entry;
+    Crossings[NextCrossing].Exit = Exit;
+    NextCrossing = (NextCrossing + 1) % ArrayCount(Crossings);
+    if (Roaming.bDebugRoutes)
+        Log(Bot.PlayerReplicationInfo.PlayerName $ " learned " $ Mechanism.Class
+            $ " from=" $ Entry $ " to=" $ Exit, 'PaydorNavigation');
+}
+
+function Actor FindCrossing(PaydorBotRoaming Roaming, Bots Bot, vector Target, out vector Exit,
+    Mover InProgress, Mover Blocked, float RetryAt, int TrailSlot)
+{
+    local int Index;
+    local float Score, BestScore, Distance;
+    local Actor Mechanism, Best;
+
+    BestScore = 65;
+    for (Index = 0; Index < ArrayCount(Crossings); Index++)
+    {
+        Mechanism = Crossings[Index].Mechanism;
+        if (Mechanism == None || Mechanism.bDeleteMe || Mechanism == InProgress
+            || (Mechanism == Blocked && Level.TimeSeconds < RetryAt))
+            continue;
+        Distance = VSize(Bot.Location - Crossings[Index].Entry);
+        if (Distance > 230 || Abs(Bot.Location.Z - Crossings[Index].Entry.Z) > 65)
+            continue;
+        Score = VSize(Target - Bot.Location) - VSize(Target - Crossings[Index].Exit) - 0.6 * Distance;
+        if (Score > BestScore && Roaming.RoutePenalty(TrailSlot, Bot.Location, Crossings[Index].Exit) == 0
+            && (Distance < 65 || Bot.PointReachable(Crossings[Index].Entry)))
+        {
+            BestScore = Score;
+            Best = Mechanism;
+            Exit = Crossings[Index].Exit;
+        }
+    }
+    return Best;
 }
 
 defaultproperties
