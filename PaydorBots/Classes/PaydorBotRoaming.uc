@@ -1,5 +1,9 @@
 class PaydorBotRoaming extends Info;
 
+const AreaRadius = 225;
+const LongExplorationDistance = 520;
+const ShortExplorationDistance = 260;
+
 enum ETerrainMove
 {
     TM_None,
@@ -24,6 +28,11 @@ struct BotTrail
     var float LiftHeight;
     var vector LastObjective;
     var float NextObjectiveRoute;
+    var vector AreaPositions[8];
+    var int NextAreaPosition, AreaPositionCount;
+    var float NextAreaSample, ExploreAfter, ExploreUntil, RepathAfter;
+    var vector ExplorationGoal, ExplorationOrigin, ExplorationCenter;
+    var Actor ExplorationStep;
 };
 
 var BotTrail Trails[32];
@@ -72,6 +81,12 @@ function int GetTrail(Bots Bot)
         Trails[EmptySlot].AvoidUntil = 0;
         Trails[EmptySlot].NextTerrain = 0;
         Trails[EmptySlot].Terrain = TM_None;
+        Trails[EmptySlot].NextAreaPosition = 0;
+        Trails[EmptySlot].AreaPositionCount = 0;
+        Trails[EmptySlot].NextAreaSample = Level.TimeSeconds + FRand();
+        Trails[EmptySlot].ExploreAfter = 0;
+        Trails[EmptySlot].ExploreUntil = 0;
+        Trails[EmptySlot].ExplorationStep = None;
     }
     return EmptySlot;
 }
@@ -598,7 +613,148 @@ function bool ContinueTraversal(Bots Bot)
 {
     local int Slot;
     Slot = GetTrail(Bot);
-    return Slot >= 0 && HandlePendingTravel(Bot, Trails[Slot]);
+    return Slot >= 0 && (HandlePendingTravel(Bot, Trails[Slot])
+        || Level.TimeSeconds < Trails[Slot].ExploreUntil);
+}
+
+function bool StayedInArea(Bots Bot, out BotTrail Trail, out vector Center)
+{
+    local int Index;
+
+    if (Level.TimeSeconds < Trail.NextAreaSample)
+        return false;
+    Trail.NextAreaSample = Level.TimeSeconds + 1.5;
+    Trail.AreaPositions[Trail.NextAreaPosition] = Bot.Location;
+    Trail.NextAreaPosition = (Trail.NextAreaPosition + 1) % ArrayCount(Trail.AreaPositions);
+    Trail.AreaPositionCount = Min(Trail.AreaPositionCount + 1, ArrayCount(Trail.AreaPositions));
+    if (Trail.AreaPositionCount < ArrayCount(Trail.AreaPositions) || Level.TimeSeconds < Trail.ExploreAfter)
+        return false;
+
+    Center = vect(0,0,0);
+    for (Index = 0; Index < Trail.AreaPositionCount; Index++)
+        Center += Trail.AreaPositions[Index];
+    Center /= Trail.AreaPositionCount;
+    for (Index = 0; Index < Trail.AreaPositionCount; Index++)
+        if (VSize(Trail.AreaPositions[Index] - Center) > AreaRadius)
+            return false;
+    return true;
+}
+
+function bool FindExplorationGoal(Bots Bot, BotTrail Trail, vector Center, float Range, out vector Goal)
+{
+    local rotator Bearing;
+    local vector Direction, Candidate;
+    local NavigationPoint Point;
+    local int Index, PathChecks;
+    local float Score, BestScore, Distance;
+
+    BestScore = -10000;
+    Bearing.Yaw = int(FRand() * 65536);
+    for (Index = 0; Index < 12; Index++)
+    {
+        Direction = vector(Bearing);
+        Bearing.Yaw += 5461;
+        if (!FloorAt(Bot, Bot.Location + Direction * Range, Candidate)
+            || VSize(Candidate - Center) <= AreaRadius || !Bot.PointReachable(Candidate))
+            continue;
+        Score = MovementScore(Bot, Trail, Candidate, Direction);
+        if (Score > BestScore && SafeLanding(Bot, Candidate))
+        {
+            BestScore = Score;
+            Goal = Candidate;
+        }
+    }
+    if (BestScore > -10000 || !bHasPaths)
+        return BestScore > -10000;
+
+    for (Point = Level.NavigationPointList; Point != None && PathChecks < 8; Point = Point.NextNavigationPoint)
+    {
+        if (PathNode(Point) == None || VSize(Point.Location - Center) <= AreaRadius)
+            continue;
+        Direction = Point.Location - Bot.Location;
+        Distance = VSize(Direction);
+        if (Abs(Distance - Range) > Range * 0.28)
+            continue;
+        Score = MovementScore(Bot, Trail, Point.Location, Normal(Direction)) - 2 * Abs(Distance - Range);
+        if (Score <= BestScore || !SafeLanding(Bot, Point.Location))
+            continue;
+        PathChecks++;
+        if (Bot.FindPathTo(Point.Location,, true) != None)
+        {
+            BestScore = Score;
+            Goal = Point.Location;
+        }
+    }
+    return BestScore > -10000;
+}
+
+function StartExploring(Bots Bot, out BotTrail Trail, vector Center)
+{
+    local vector Away;
+
+    if (!FindExplorationGoal(Bot, Trail, Center, LongExplorationDistance, Trail.ExplorationGoal)
+        && !FindExplorationGoal(Bot, Trail, Center, ShortExplorationDistance, Trail.ExplorationGoal))
+    {
+        Away = Bot.Location - Center;
+        Away.Z = 0;
+        if (VSize(Away) < 30)
+            Away = vector(Bot.Rotation);
+        Trail.ExplorationGoal = Bot.Location + Normal(Away) * ShortExplorationDistance;
+    }
+    Trail.ExplorationOrigin = Bot.Location;
+    Trail.ExplorationCenter = Center;
+    Trail.ExplorationStep = None;
+    Trail.ExploreUntil = Level.TimeSeconds + 14;
+    Trail.RepathAfter = 0;
+}
+
+function bool ContinueExploring(Bots Bot, out BotTrail Trail)
+{
+    local Actor Step;
+    local bool bStalled, bFollowingStep, bWalkingToGoal;
+    local float StopDistance;
+
+    if (Trail.ExploreUntil == 0)
+        return false;
+    StopDistance = Bot.CollisionRadius + 40;
+    if (Level.TimeSeconds >= Trail.ExploreUntil || (VSize(Bot.Location - Trail.ExplorationGoal) < StopDistance
+        && VSize(Bot.Location - Trail.ExplorationCenter) > AreaRadius))
+    {
+        Trail.ExploreUntil = 0;
+        Trail.ExploreAfter = Level.TimeSeconds + 3;
+        Trail.AreaPositionCount = 0;
+        return false;
+    }
+    if (Level.TimeSeconds < Trail.RepathAfter)
+        return true;
+    Trail.RepathAfter = Level.TimeSeconds + 0.75;
+    bStalled = VSize(Bot.Location - Trail.ExplorationOrigin) < 25;
+    Trail.ExplorationOrigin = Bot.Location;
+    bWalkingToGoal = Bot.IsInState('Wandering') && VSize(Bot.Destination - Trail.ExplorationGoal) < 12;
+    if (!(bStalled && bWalkingToGoal) && Bot.PointReachable(Trail.ExplorationGoal)
+        && SafeLanding(Bot, Trail.ExplorationGoal))
+    {
+        if (!bWalkingToGoal)
+            MoveAlong(Bot, Trail.ExplorationGoal);
+        return true;
+    }
+    bFollowingStep = Trail.ExplorationStep != None && Bot.MoveTarget == Trail.ExplorationStep
+        && Bot.IsInState('Roaming') && VSize(Bot.Location - Trail.ExplorationStep.Location) > StopDistance;
+    if (bFollowingStep && !bStalled)
+        return true;
+    if (bHasPaths)
+        Step = Bot.FindPathTo(Trail.ExplorationGoal,, true);
+    if (Step != None && VSize(Step.Location - Bot.Location) > StopDistance
+        && !(bStalled && bFollowingStep && Step == Trail.ExplorationStep))
+    {
+        Trail.ExplorationStep = Step;
+        Bot.MoveTarget = Step;
+        Bot.PlayMoving();
+        Bot.GotoState('Roaming', 'Moving');
+    }
+    else if (bStalled || !Bot.IsInState('Wandering') || VSize(Bot.Destination - Bot.Location) < StopDistance)
+        FindLocalRoute(Bot, Trail, true, Trail.ExplorationGoal);
+    return true;
 }
 
 function bool FollowObjective(Bots Bot, vector Target)
@@ -623,7 +779,7 @@ function GuideBot(Bots Bot, out BotTrail Trail)
     local Mover Lift;
     local Actor Step;
     local Pawn Enemy;
-    local vector Heading, Hit, HitNormal, Velocity;
+    local vector Heading, Hit, HitNormal, Velocity, AreaCenter;
     local bool bWallAhead;
 
     if (HandlePendingTravel(Bot, Trail))
@@ -663,10 +819,21 @@ function GuideBot(Bots Bot, out BotTrail Trail)
         if (Bot.Weapon != None && Bot.Weapon.IsInState('Swinging'))
         {
             Trail.LastProgress = Level.TimeSeconds;
+            Trail.AreaPositionCount = 0;
+            Trail.ExploreUntil = 0;
             return;
         }
         if (Level.TimeSeconds - Trail.LastProgress < 2.4)
             return;
+    }
+
+    if (ContinueExploring(Bot, Trail))
+        return;
+    if (StayedInArea(Bot, Trail, AreaCenter))
+    {
+        StartExploring(Bot, Trail, AreaCenter);
+        ContinueExploring(Bot, Trail);
+        return;
     }
 
     Heading = Bot.Destination - Bot.Location;

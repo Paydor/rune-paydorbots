@@ -261,6 +261,7 @@ function bool CanScore(Bots Bot, HeadBallZone Goal, LimbWeapon Ball)
 function CarryToGoal(Bots Bot, LimbWeapon Ball)
 {
     local HeadBallZone Goal, BestGoal;
+    local PaydorBotRoaming Roaming;
     local float Distance, BestDistance;
 
     BestDistance = 10000000;
@@ -275,7 +276,9 @@ function CarryToGoal(Bots Bot, LimbWeapon Ball)
             BestDistance = Distance;
         }
     }
-    if (BestGoal != None && !ThrowAtGoal(Bot, Ball, BestGoal))
+    Roaming = GetNavigator();
+    if (BestGoal != None && !ThrowAtGoal(Bot, Ball, BestGoal)
+        && (Roaming == None || !Roaming.ContinueTraversal(Bot)))
         ApproachGoal(Bot, BestGoal);
 }
 
@@ -374,16 +377,16 @@ function Think(Bots Bot, bool bLimbsScore)
     local LimbWeapon Ball;
     local PaydorBotRoaming Roaming;
 
+    if (Bot.HeadBallItem != None && !Bot.BodyPartMissing(BODYPART_RARM1))
+    {
+        CarryToGoal(Bot, Bot.HeadBallItem);
+        return;
+    }
     Roaming = GetNavigator();
     if (Roaming != None && Roaming.ContinueTraversal(Bot))
         return;
     if (!Bot.BodyPartMissing(BODYPART_RARM1))
     {
-        if (Bot.HeadBallItem != None)
-        {
-            CarryToGoal(Bot, Bot.HeadBallItem);
-            return;
-        }
         Ball = FindBall(Bot, bLimbsScore);
         if (Ball != None)
         {
