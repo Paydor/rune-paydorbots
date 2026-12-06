@@ -5,6 +5,8 @@ var Weapon HeadBallStowedWeapon;
 var bool bHeadBallObjective;
 var bool bHeadBallHunt;
 var float HeadBallThrowUntil;
+var float NextWeaponThrowCheck;
+var Pawn WeaponThrowTarget;
 var bool bArenaPreparing, bArenaReadyToQueue, bPauseForPassing;
 var int ArenaRestarts;
 
@@ -34,6 +36,7 @@ function PreBeginPlay()
     bIsPlayer = true;
     bIsHuman = true;
     bArenaPreparing = Level.Game.IsA('PaydorArena');
+    NextWeaponThrowCheck = Level.TimeSeconds + RandRange(10, 25);
     Super.PreBeginPlay();
     UpdateMovementSpeed();
 }
@@ -89,99 +92,98 @@ function SwitchBackToSword()
     }
 }
 
+function bool CanAttackInReach(optional bool bCheckFacing)
+{
+    local vector Gap, Forward, Closing;
+    local float Reach;
+
+    if (!ValidEnemy() || bArenaPreparing || bPauseForPassing || bHeadBallObjective)
+        return false;
+    Gap = Enemy.Location - Location;
+    if (Abs(Gap.Z) > FMin(62, (CollisionHeight + Enemy.CollisionHeight) * 0.68))
+        return false;
+    if (!InMeleeRange(Enemy))
+    {
+        Reach = CollisionRadius + Enemy.CollisionRadius + MeleeRange;
+        Closing = Velocity * 0.35 - Enemy.Velocity;
+        if (VSize(Gap) > Reach + 28 || VSize(Gap - Closing * 0.18) > Reach)
+            return false;
+    }
+    if (bCheckFacing)
+    {
+        Forward = Gap;
+        Forward.Z = 0;
+        if ((vector(Rotation) Dot Normal(Forward)) < 0.45)
+            return false;
+    }
+    return FastTrace(Enemy.Location, Location + vect(0,0,9));
+}
+
+function bool CanThrowAt(Pawn Target)
+{
+    local float Distance;
+
+    if (Weapon == None || Weapon.A_Throw == '' || Weapon.bPoweredUp || LimbWeapon(Weapon) != None
+        || Target == None || Target != Enemy || !ValidEnemy() || Target.bHidden
+        || bArenaPreparing || bHeadBallObjective || bPauseForPassing || Level.TimeSeconds < HeadBallThrowUntil
+        || Physics != PHYS_Walking || AttitudeTo(Target) >= ATTITUDE_Ignore)
+        return false;
+    Distance = VSize(Target.Location - Location);
+    return Distance >= 175 && Distance <= 530 && Abs(Target.Location.Z - Location.Z) <= 135
+        && FastTrace(Target.Location, Location + vect(0,0,20));
+}
+
+function bool ChooseWeaponThrow()
+{
+    if (Level.TimeSeconds < NextWeaponThrowCheck)
+        return false;
+    NextWeaponThrowCheck = Level.TimeSeconds + RandRange(3, 5);
+    if (!CanThrowAt(Enemy) || FRand() >= 0.025)
+        return false;
+    WeaponThrowTarget = Enemy;
+    return true;
+}
+
 function DoThrow()
 {
-    local actor throwitem;
-    local int traj;
-    local vector throwloc;
-    local Weapon NewWeapon;
-    local vector extent;
-    local vector weaponLoc;
-    local vector HitLocation, HitNormal;
-    local vector X,Y,Z;
-    local int joint;
-    local vector end;
-    local vector ThrowVelocity;
-    local float fHightAdjustment;
-    local float fThrowDistance;
-    local vector ThrowToLocation;
-    local Actor HitActor;
-    local Pawn P;
-    local float Dist;
+    local Pawn Target;
+    local Weapon Thrown;
+    local int Hand;
+    local vector Origin, Aim, Launch, Hit, HitNormal, Extent;
 
-    if (bHeadBallObjective || Level.TimeSeconds < HeadBallThrowUntil)
+    Target = WeaponThrowTarget;
+    WeaponThrowTarget = None;
+    if (!CanThrowAt(Target))
         return;
-    if (Weapon==None)
-            Return;
+    Hand = JointNamed(WeaponJoint);
+    if (Hand <= 0 || ActorAttachedTo(Hand) != Weapon)
+        return;
+    Origin = GetJointPos(Hand);
+    Aim = Target.Location + Target.Velocity * FClamp(VSize(Target.Location - Origin) / 1400, 0.12, 0.28);
+    Extent.X = FMin(Weapon.CollisionRadius, 8);
+    Extent.Y = Extent.X;
+    Extent.Z = FMin(Weapon.CollisionHeight, 8);
+    if (Trace(Hit, HitNormal, Aim, Origin, false, Extent) != None)
+        return;
+    Launch = CalcArcVelocity(ThrowTrajectory, Origin, Aim);
+    Thrown = Weapon(DetachActorFromJoint(Hand));
+    if (Thrown == None)
+        return;
 
-    bJointsTouch=False;
-
-    GetAxes(  Rotation, X, Y, Z);
-
-    extent.X = Weapon.CollisionRadius;
-    extent.Y = Weapon.CollisionRadius;
-    extent.Z = Weapon.CollisionHeight;
-    weaponLoc = GetJointPos(joint);
-
-    end = Normal(Enemy.location - Location) * 75;
-
-    throwloc = GetJointPos(JointNamed(WeaponJoint));
-    throwitem = DetachActorFromJoint(JointNamed(WeaponJoint));
-
-    if (throwitem != None)
-    {
-            if (throwitem.ISA('Axe'))
-        {
-                traj = 18192;
-                throwitem.bBlockActors=True;
-                throwitem.bcollideworld=True;
-        }
-        else
-        {
-                traj = ThrowTrajectory;
-        }
-            throwitem.SetPhysics(PHYS_Falling);
-            throwitem.Acceleration = vect(0,0,0);
-            if (throwitem.ISA('Axe'))
-        {
-                ThrowToLocation = Enemy.Location + (Enemy.Velocity * 2);
-                ThrowVelocity = CalcArcVelocity(traj, throwloc, ThrowToLocation);
-
-                ThrowVelocity.z -= 200;
-                throwitem.Velocity = ThrowVelocity;
-        }
-        else
-        {
-                ThrowToLocation = Enemy.Location + (Enemy.Velocity);
-                ThrowVelocity = CalcArcVelocity(traj, throwloc, ThrowToLocation);
-
-                fThrowDistance=VSize(ThrowToLocation-throwloc);
-                ThrowVelocity.z=200;
-
-                    fHightAdjustment=abs(throwloc.Z - Enemy.Location.Z);
-                if (fThrowDistance>200)
-            {
-                    ThrowVelocity.z+=(fThrowDistance-200) * 0.15;
-                }
-                if (throwloc.Z<=OrderObject.Location.Z)
-            {
-                    ThrowVelocity.z+=fHightAdjustment * 1.1;
-                }
-            else
-            {
-                    ThrowVelocity.z-=fHightAdjustment * 1.1;
-                }
-                throwitem.Velocity = ThrowVelocity;
-        }
-
-        throwitem.GotoState('Throw');
-
-            if(throwItem.IsA('inventory'))
-                DeleteInventory(Inventory(throwItem));
-
-            if (Weapon == throwitem)
-                Weapon=None;
-    }
+    NextWeaponThrowCheck = Level.TimeSeconds + RandRange(55, 85);
+    Thrown.DisableSwipeTrail();
+    Thrown.bCarriedItem = false;
+    Thrown.bOnlyOwnerSee = false;
+    DeleteInventory(Thrown);
+    if (Weapon == Thrown)
+        Weapon = None;
+    Thrown.Instigator = Self;
+    Thrown.LastThrower = Self;
+    Thrown.GotoState('Throw');
+    Thrown.SetPhysics(PHYS_Falling);
+    Thrown.bCollideWorld = true;
+    Thrown.Acceleration = vect(0,0,0);
+    Thrown.Velocity = Launch;
 }
 
 function CheckWeaponDamage()
@@ -1183,6 +1185,11 @@ ignores EnemyAcquired;
 
     function Timer()
     {
+        if (!ValidEnemy())
+        {
+            GotoState('Charging', 'ResumeFromFighting');
+            return;
+        }
         GetEnemyProximity();
 
         LastAction = AttackAction;
@@ -1374,14 +1381,20 @@ Fight:
     if(Weapon == None)
         SwitchBackToSword();
 
-    if(Weapon != None)
-        CheckWeaponDamage();
-
-    if(Weapon != None && (InMeleeRange(Enemy) || (EnemyMovement == MOVE_CLOSER && EnemyDist < MeleeRange * 2.5)))
+    if (!CanAttackInReach())
+        GotoState('Charging', 'ResumeFromFighting');
+    if (!CanAttackInReach(true))
     {
+        TurnToward(Enemy);
+        if (!CanAttackInReach(true))
+            GotoState('Charging', 'ResumeFromFighting');
+    }
+
+    if(Weapon != None)
+    {
+        CheckWeaponDamage();
         if(LastAction != AA_LUNGE && FRand() < 0.2)
         {
-            WeaponActivate();
             PlayMoving();
             if(FRand() < 0.7)
             {
@@ -1402,7 +1415,6 @@ Fight:
                 ActivateShield(false);
                 bStopMoveIfCombatRange = true;
             }
-            WeaponDeactivate();
         }
         else
         {
@@ -1412,7 +1424,8 @@ Fight:
             PlayAnim(Weapon.A_AttackStandA, 1.0, 0.1);
             FinishAnim();
 
-            if(!bHeadBallHunt && Weapon.A_AttackStandB != 'None' && FRand() < 0.5)
+            if(Weapon != None && !bHeadBallHunt && CanAttackInReach(true)
+                && Weapon.A_AttackStandB != 'None' && FRand() < 0.5)
             {
                 ClearSwipeArray();
                 PlayAnim(Weapon.A_AttackStandB, 1.0, 0.01);
@@ -1422,7 +1435,7 @@ Fight:
 
                 WeaponDeactivate();
 
-                if(Weapon.A_AttackStandBReturn != 'None')
+                if(Weapon != None && Weapon.A_AttackStandBReturn != 'None')
                 {
                     PlayAnim(Weapon.A_AttackStandBReturn, 1.0, 0.1);
                     FinishAnim();
@@ -1432,69 +1445,21 @@ Fight:
             {
                 WeaponDeactivate();
 
-                if(Weapon.A_AttackStandAReturn != 'None')
+                if(Weapon != None && Weapon.A_AttackStandAReturn != 'None')
                 {
                     PlayAnim(Weapon.A_AttackStandAReturn, 1.0, 0.1);
                     FinishAnim();
                 }
             }
 
-            Weapon.DisableSwipeTrail();
+            if(Weapon != None)
+                Weapon.DisableSwipeTrail();
         }
 
         Sleep(TimeBetweenAttacks);
     }
-    else if(AttackAction == AA_LUNGE)
-    {
-        WeaponActivate();
-        PlayMovingFight();
-        WaitForLanding();
-        FinishAnim();
-        bStopMoveIfCombatRange = false;
-        MoveTo(Enemy.Location - VecToEnemy * MeleeRange, MovementSpeed);
-        bStopMoveIfCombatRange = true;
-        WeaponDeactivate();
-    }
-    else if(AttackAction == AA_STRAFE_LEFT)
-    {
-        WeaponActivate();
-        PlayStrafeLeft();
-        WaitForLanding();
-        FinishAnim();
-        WeaponDeactivate();
-        bStopMoveIfCombatRange = false;
-        StrafeFacing(Destination, Enemy);
-        bStopMoveIfCombatRange = true;
-    }
-    else if(AttackAction == AA_STRAFE_RIGHT)
-    {
-        WeaponActivate();
-        PlayStrafeRight();
-        WaitForLanding();
-        FinishAnim();
-        WeaponDeactivate();
-        bStopMoveIfCombatRange = false;
-        StrafeFacing(Destination, Enemy);
-        bStopMoveIfCombatRange = true;
-    }
-    else
-    {
-        WeaponActivate();
-        PlayMovingFight();
-        WaitForLanding();
-        FinishAnim();
-        WeaponDeactivate();
-
-    }
-
-    if(InCombatRange(Enemy))
-    {
-        Sleep(0.02);
+    if(CanAttackInReach())
         Goto('Begin');
-    }
-
-CheckDefend:
-    Timer();
     GotoState('Charging', 'ResumeFromFighting');
 
 Defend:
@@ -2596,11 +2561,13 @@ ignores EnemyAcquired, SeePlayer, HearNoise;
         LookAt(Enemy);
         SetTimer(0.1, true);
         bHurrying = true;
+        bStopMoveIfCombatRange = false;
         UpdateMovementSpeed();
     }
 
     function EndState()
     {
+        bStopMoveIfCombatRange = Default.bStopMoveIfCombatRange;
         LookAt(None);
         SetTimer(0, false);
         if ( JumpZ > 0 )
@@ -2621,9 +2588,9 @@ ignores EnemyAcquired, SeePlayer, HearNoise;
         }
         else
         {
-            if ((Enemy.bSwingingHigh || Enemy.bSwingingLow) && InMeleeRange(Enemy))
+            if ((Enemy.bSwingingHigh || Enemy.bSwingingLow) && InMeleeRange(Enemy) && LineOfSightTo(Enemy))
                 GotoState('Fighting', 'Defend');
-            else if (InAttackRange(Enemy))
+            else if (CanAttackInReach())
                 GotoState('Fighting');
         }
     }
@@ -2708,6 +2675,8 @@ Charge:
 
 CheckEnemy:
     Timer();
+    if (ChooseWeaponThrow())
+        GotoState('WeaponToss');
 
 CloseIn:
     if (Physics == PHYS_Falling)
@@ -2807,10 +2776,6 @@ CloseIn:
         bFromWall = false;
         if (!FindBestPathToward(Enemy))
         {
-
-                PlayMovingFight();
-                FinishAnim();
-
             GotoState('Hunting');
         }
 
@@ -2852,6 +2817,29 @@ CloseIn:
         }
     }
     Goto('Charge');
+}
+
+state WeaponToss
+{
+    ignores SeePlayer, HearNoise, EnemyAcquired;
+
+    function EndState()
+    {
+        WeaponThrowTarget = None;
+    }
+
+Begin:
+    if (WeaponThrowTarget == None)
+        GotoState('Charging');
+    Acceleration = vect(0,0,0);
+    TurnToward(WeaponThrowTarget);
+    if (CanThrowAt(WeaponThrowTarget))
+    {
+        PlayAnim(Weapon.A_Throw, 1.0, 0.1);
+        FinishAnim();
+        DoThrow();
+    }
+    GotoState('Charging');
 }
 
 state ArenaCountdown
@@ -3137,64 +3125,14 @@ function PlayMoving(optional float tween)
         LoopAnim(Weapon.A_Forward, 1.0, DEFAULT_TWEEN);
 }
 
-function PlayMovingFight(optional float tween)
-{
-    if (Weapon == None)
-        LoopAnim('MOV_ALL_run1_AA0N', 1.0, DEFAULT_TWEEN);
-    else
-    {
-        ActivateShield(true);
-        SetJumpSpeed();
-        PlayAnim(Weapon.A_Jump, 1.0, DEFAULT_TWEEN);
-        PlayAnim(Weapon.A_JumpAttack, 1.0, DEFAULT_TWEEN);
-        WeaponActivate();
-        ActivateShield(false);
-    }
-}
-
-function PlayStrafeLeft(optional float tween)
-{
-    if (Weapon == None)
-        LoopAnim('MOV_ALL_lstrafe1_AN0N', 1.0, DEFAULT_TWEEN);
-    else
-    {
-        ActivateShield(true);
-        SetJumpSpeed();
-        PlayAnim(Weapon.A_Jump, 1.0, DEFAULT_TWEEN);
-        PlayAnim(Weapon.A_AttackStrafeLeft, 1.0, DEFAULT_TWEEN);
-        WeaponActivate();
-        ActivateShield(false);
-    }
-}
-
 function PlayStrafeRight(optional float tween)
 {
-    if (Weapon == None)
-        LoopAnim('MOV_ALL_rstrafe1_AN0N', 1.0, DEFAULT_TWEEN);
-    else
-    {
-        ActivateShield(true);
-        SetJumpSpeed();
-        PlayAnim(Weapon.A_Jump, 1.0, DEFAULT_TWEEN);
-        PlayAnim(Weapon.A_AttackStrafeRight, 1.0, DEFAULT_TWEEN);
-        WeaponActivate();
-        ActivateShield(false);
-    }
+    LoopAnim('MOV_ALL_rstrafe1_AN0N', 1.0, DEFAULT_TWEEN);
 }
 
 function PlayBackup(optional float tween)
 {
-    if (Weapon == None)
-        LoopAnim('MOV_ALL_runback1_AA0S', 1.0, DEFAULT_TWEEN);
-    else
-    {
-        ActivateShield(true);
-        SetJumpSpeed();
-        PlayAnim(Weapon.A_Jump, 1.0, DEFAULT_TWEEN);
-        PlayAnim(Weapon.A_AttackBackupAReturn, 1.0, DEFAULT_TWEEN);
-        WeaponActivate();
-        ActivateShield(false);
-    }
+    LoopAnim('MOV_ALL_runback1_AA0S', 1.0, DEFAULT_TWEEN);
 }
 
 function PlayJumping(optional float tween)
@@ -3356,7 +3294,7 @@ Begin:
 
 function WeaponActivate()
 {
-    if(Weapon != None)
+    if(Weapon != None && CanAttackInReach(true))
     {
         Weapon.StartAttack();
         Weapon.PlaySwipeSound();

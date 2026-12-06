@@ -5,7 +5,8 @@ PaydorBots extends RuneBots v2b with bot respawns, team and objective play, and 
 - **Deathmatch and Team Deathmatch.** Bots pursue opponents, navigate around teammates and respawn after death.
 - **Arena.** Bots look for a weapon before picking up a compatible shield. They can look for routes to equipment out of sight, then enter the queue and wait for the fight. When a map offers no usable equipment or queue route, the bots can still take part.
 - **Headball.** Bots activate the ready switch for an all-bot team. Once the match starts they chase nearby visible heads or try to create one. They test several throw arcs for each eligible goal. When they cannot score from their current position, they look for a reachable throwing position or explore a new area and try again.
-- **Map navigation.** Bots use Rune's authored waypoints and build a shared graph of walkable ground as they explore. They use A* to route through that graph and reconsider blocked routes. They make room in passages, use lifts and levers, jump short gaps, climb low ledges and estimate whether a drop is survivable. Custom scripted mechanisms can require map-specific support.
+- **Combat.** Bots swing within melee reach or just before a closing opponent enters reach. They occasionally throw a weapon at an opponent across a clear lane.
+- **Map navigation.** Bots use Rune's authored waypoints and build a shared graph of walkable ground as they explore. They use A* to route through that graph and reconsider blocked routes. They make room in passages, use lifts and levers, jump onto trampolines, steer toward a landing spot and estimate whether a drop is survivable. Custom scripted mechanisms can require map-specific support.
 
 ## Install
 

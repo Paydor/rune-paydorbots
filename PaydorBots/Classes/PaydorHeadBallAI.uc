@@ -586,6 +586,8 @@ function Think(Bots Bot)
         }
     }
     Bot.bHeadBallObjective = false;
+    if (Bot.IsInState('WeaponToss'))
+        return;
     Roaming = GetNavigator();
     if (Roaming != None && Roaming.ContinueTraversal(Bot))
         return;
