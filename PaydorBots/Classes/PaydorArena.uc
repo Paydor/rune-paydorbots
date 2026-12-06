@@ -26,17 +26,11 @@ function bool TooManyBots()
 
 function EnteredQueueZone(Pawn Fighter)
 {
-    local int Slot;
     if (Fighter == None || Fighter.PlayerReplicationInfo == None || maxArenaTeam == 0)
         return;
     if (Bots(Fighter) != None)
-    {
-        if (!Bots(Fighter).bArenaReadyToQueue || IsPlaying(Fighter, 255))
+        if (!Bots(Fighter).bArenaReadyToQueue || IsPlaying(Fighter, 255) || BotQueued(Bots(Fighter)))
             return;
-        for (Slot = 0; Slot < ArrayCount(RBArenaQueue); Slot++)
-            if (RBArenaQueue[Slot].bUsed && RBArenaQueue[Slot].aPlayer == Fighter)
-                return;
-    }
     Super.EnteredQueueZone(Fighter);
 }
 
@@ -46,19 +40,38 @@ function LeftQueueZone(Pawn Fighter)
         Super.LeftQueueZone(Fighter);
 }
 
-function bool BotQueued(Bots Fighter)
+function int QueueSlot(Pawn Fighter)
 {
     local int Slot;
     for (Slot = 0; Slot < ArrayCount(RBArenaQueue); Slot++)
         if (RBArenaQueue[Slot].bUsed && RBArenaQueue[Slot].aPlayer == Fighter)
-            return true;
-    return false;
+            return Slot;
+    return -1;
+}
+
+function bool BotQueued(Bots Fighter)
+{
+    return QueueSlot(Fighter) >= 0;
+}
+
+function Killed(Pawn Killer, Pawn Fighter, name DamageType)
+{
+    local int Slot;
+    Super.Killed(Killer, Fighter, DamageType);
+    if (Bots(Fighter) != None)
+    {
+        Slot = QueueSlot(Fighter);
+        if (Slot >= 0)
+            RemoveQueueElement(Slot);
+    }
 }
 
 function bool RestartPlayer(Pawn Fighter)
 {
-    if (Bots(Fighter) != None)
+    if (Bots(Fighter) != None && Fighter != RBLastRestarted)
     {
+        if (GameState == ASTATE_DuringMatch && IsPlaying(Fighter, 255))
+            return false;
         Bots(Fighter).bArenaPreparing = true;
         Bots(Fighter).bArenaReadyToQueue = false;
         Bots(Fighter).bPauseForPassing = false;
