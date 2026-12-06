@@ -1,21 +1,22 @@
 class PaydorHeadBallAI extends Info;
 
-const MinimumShotRange = 260;
-const MaximumShotRange = 780;
 const VisibleHeadRange = 900;
+const MaximumThrowSpeed = 1230;
 
 struct ShotApproach
 {
     var Bots Carrier;
     var HeadBallZone Goal;
     var LimbWeapon Ball;
-    var vector Position;
-    var float ReplanAt;
+    var vector Position, Origin, FailedPositions[3];
+    var float ReplanAt, ProgressUntil, FailedUntil[3];
+    var int NextFailure;
 };
 
 var ShotApproach Approaches[32];
 var PaydorBotRoaming Navigator;
 var float NextDecision;
+var float ReadySince[4];
 
 event PostBeginPlay()
 {
@@ -47,33 +48,14 @@ function bool IsOpponent(Bots Bot, Pawn Other)
 
 function bool MoveTowardObjective(Bots Bot, Actor Objective)
 {
-    local Actor Step;
     local PaydorBotRoaming Roaming;
     Roaming = GetNavigator();
-    if (Roaming != None && Roaming.ContinueTraversal(Bot, Head(Objective) != None))
-        return true;
-    if (Bot.ActorReachable(Objective))
-        Step = Objective;
-    else
-        Step = Bot.FindPathToward(Objective,, true);
-    if (Step == None)
-        return FollowPosition(Bot, Objective.Location);
+    if (Roaming == None)
+        return false;
+    if (Head(Objective) != None)
+        Roaming.ContinueTraversal(Bot, true);
     Bot.Enemy = None;
-    if (Bot.MoveTarget != Step || !Bot.IsInState('Roaming') || VSize(Bot.Velocity) < 10)
-    {
-        Bot.MoveTarget = Step;
-        Bot.PlayMoving();
-        Bot.GotoState('Roaming', 'Moving');
-    }
-    return true;
-}
-
-function bool FollowPosition(Bots Bot, vector Target)
-{
-    local PaydorBotRoaming Roaming;
-    Bot.Enemy = None;
-    Roaming = GetNavigator();
-    return Roaming != None && Roaming.FollowObjective(Bot, Target);
+    return Roaming.FollowObjective(Bot, Objective.Location, Objective);
 }
 
 function bool SeekOpponent(Bots Bot)
@@ -87,6 +69,8 @@ function bool SeekOpponent(Bots Bot)
         if (IsOpponent(Bot, Candidate))
         {
             Distance = VSize(Candidate.Location - Bot.Location);
+            if (!Bot.LineOfSightTo(Candidate))
+                Distance += 380;
             if (Candidate.BodyPartMissing(BODYPART_HEAD) || !Candidate.BodyPartSeverable(BODYPART_HEAD))
                 Distance += 2000;
             if (Distance < Closest)
@@ -100,11 +84,16 @@ function bool SeekOpponent(Bots Bot)
         return false;
     bSeverableHead = !Opponent.BodyPartMissing(BODYPART_HEAD) && Opponent.BodyPartSeverable(BODYPART_HEAD);
     Bot.bHeadBallHunt = bSeverableHead;
-    if (!Bot.LineOfSightTo(Opponent) || !Bot.InMeleeRange(Opponent))
+    if (!Bot.LineOfSightTo(Opponent))
         return MoveTowardObjective(Bot, Opponent);
     Bot.Enemy = Opponent;
     if (!Bot.IsInState('Fighting') && !Bot.IsInState('Charging'))
-        Bot.GotoState('Fighting');
+    {
+        if (Bot.InMeleeRange(Opponent))
+            Bot.GotoState('Fighting');
+        else
+            Bot.GotoState('Charging');
+    }
     return true;
 }
 
@@ -114,14 +103,17 @@ function bool ClearArc(Bots Bot, vector Start, vector Target, float Duration, ou
     local int Segment;
     local float Time;
 
-    Gravity = Bot.Region.Zone.ZoneGravity;
+    // Rune's thrown heads fall at half the zone gravity.
+    Gravity = Bot.Region.Zone.ZoneGravity * 0.5;
     LaunchVelocity = (Target - Start) / Duration - Gravity * (0.5 * Duration);
+    if ((LaunchVelocity Dot LaunchVelocity) > MaximumThrowSpeed * MaximumThrowSpeed)
+        return false;
     LastPoint = Start;
-    for (Segment = 1; Segment <= 8; Segment++)
+    for (Segment = 1; Segment <= 12; Segment++)
     {
-        Time = Duration * Segment / 8;
+        Time = Duration * Segment / 12;
         Point = Start + LaunchVelocity * Time + Gravity * (0.5 * Time * Time);
-        if (Bot.Trace(Hit, NormalToWall, Point, LastPoint, false, vect(3,3,3)) != None)
+        if (Bot.Trace(Hit, NormalToWall, Point, LastPoint, false, vect(6,6,6)) != None)
             return false;
         LastPoint = Point;
     }
@@ -130,21 +122,27 @@ function bool ClearArc(Bots Bot, vector Start, vector Target, float Duration, ou
 
 function bool PlanThrow(Bots Bot, vector Start, vector Target, out vector LaunchVelocity)
 {
-    local float Distance, Duration;
+    local float Distance, Duration, Time;
+    local int ArcIndex;
 
     Distance = VSize(Target - Start);
-    if (Distance > 1050 || !Bot.FastTrace(Target, Start))
+    if (Distance > 1230 || Distance < 25)
         return false;
-    Duration = FClamp(Distance / 855, 0.20, 0.92);
-    return ClearArc(Bot, Start, Target, Duration, LaunchVelocity)
-        || ClearArc(Bot, Start, Target, Duration * 0.78, LaunchVelocity);
-}
-
-function bool InShotRange(vector Position, vector Target)
-{
-    local float Distance;
-    Distance = VSize2D(Target - Position);
-    return Distance >= MinimumShotRange && Distance <= MaximumShotRange;
+    Duration = FClamp(Distance / 840, 0.22, 1.15);
+    for (ArcIndex = 0; ArcIndex < 5; ArcIndex++)
+    {
+        switch (ArcIndex)
+        {
+            case 0: Time = Duration; break;
+            case 1: Time = Duration * 0.77; break;
+            case 2: Time = Duration * 1.27; break;
+            case 3: Time = Duration * 1.58; break;
+            case 4: Time = Duration * 1.95; break;
+        }
+        if (ClearArc(Bot, Start, Target, FClamp(Time, 0.17, 1.5), LaunchVelocity))
+            return true;
+    }
+    return false;
 }
 
 function vector ThrowStart(Bots Bot, vector Position, vector Target)
@@ -156,7 +154,7 @@ function vector ThrowStart(Bots Bot, vector Position, vector Target)
     Facing.Pitch = 0;
     Origin = Position + vect(0,0,23);
     Start = Origin + vector(Facing) * (Bot.CollisionRadius + 10);
-    if (Bot.Trace(Hit, NormalToWall, Start, Origin, false, vect(3,3,3)) != None)
+    if (Bot.Trace(Hit, NormalToWall, Start, Origin, false, vect(6,6,6)) != None)
         return Origin;
     return Start;
 }
@@ -210,8 +208,6 @@ function bool ThrowAtGoal(Bots Bot, LimbWeapon Ball, HeadBallZone Goal)
     local rotator Facing;
     local vector Start, LaunchVelocity;
 
-    if (!InShotRange(Bot.Location, Goal.Location))
-        return false;
     Start = ThrowStart(Bot, Bot.Location, Goal.Location);
     if (!PlanThrow(Bot, Start, Goal.Location, LaunchVelocity))
         return false;
@@ -231,9 +227,11 @@ function bool ThrowAtGoal(Bots Bot, LimbWeapon Ball, HeadBallZone Goal)
     Ball.SetOwner(Bot);
     Ball.Instigator = Bot;
     Ball.LastThrower = Bot;
+    Ball.GotoState('Throw');
+    Ball.SetPhysics(PHYS_Falling);
+    Ball.bCollideWorld = true;
     Ball.Acceleration = vect(0,0,0);
     Ball.Velocity = LaunchVelocity;
-    Ball.GotoState('Throw');
     Bot.HeadBallThrowUntil = Level.TimeSeconds + 0.7;
     Bot.PlayThrowing(0.08);
     return true;
@@ -259,87 +257,148 @@ function int ApproachSlot(Bots Bot)
     return Empty;
 }
 
-function vector FindShotPosition(Bots Bot, HeadBallZone Goal, PaydorBotRoaming Roaming)
+function ConsiderShotPosition(Bots Bot, HeadBallZone Goal, PaydorBotRoaming Roaming,
+    vector Position, ShotApproach Approach, out float BestCost, out vector BestPosition, out int PathChecks)
 {
-    local vector Probe, Surface, SurfaceNormal, BestPosition, LaunchVelocity;
-    local rotator Bearing;
-    local int Ring, Angle, LevelIndex;
-    local float Radius, BestCost, Cost;
-    local bool bReachable;
+    local vector Velocity, RouteStep;
+    local float Cost, Range;
+    local Actor Step;
+    local int Index;
 
+    if (VSize(Bot.Location - Position) < 46)
+        return;
+    for (Index = 0; Index < ArrayCount(Approach.FailedPositions); Index++)
+        if (Level.TimeSeconds < Approach.FailedUntil[Index] && VSize(Position - Approach.FailedPositions[Index]) < 115)
+            return;
+    Range = VSize2D(Goal.Location - Position);
+    Cost = VSize(Bot.Location - Position) + Abs(Range - 385) * 0.19;
+    if (Cost >= BestCost || !Roaming.SafeLanding(Bot, Position)
+        || !PlanThrow(Bot, ThrowStart(Bot, Position, Goal.Location), Goal.Location, Velocity))
+        return;
+    if (!Bot.PointReachable(Position))
+    {
+        if (PathChecks >= 8)
+            return;
+        PathChecks++;
+        if (Roaming.bHasPaths)
+            Step = Bot.FindPathTo(Position,, true);
+        if (Step == None && (Roaming.Navigation == None
+            || !Roaming.Navigation.FindRoute(Roaming, Bot, Position, RouteStep,,, true)))
+            return;
+        Cost += 205;
+    }
+    if (Cost < BestCost)
+    {
+        BestCost = Cost;
+        BestPosition = Position;
+    }
+}
+
+function bool FindShotPosition(Bots Bot, HeadBallZone Goal, PaydorBotRoaming Roaming,
+    ShotApproach Approach, out vector BestPosition, out float BestCost)
+{
+    local vector Probe, Surface, SurfaceNormal;
+    local rotator Bearing;
+    local NavigationPoint Point;
+    local int Ring, Angle, LevelIndex, PathChecks;
+    local float Radius;
+
+    BestCost = 10000000;
     Bearing = rotator(Bot.Location - Goal.Location);
     Bearing.Pitch = 0;
-    BestPosition = Goal.Location + vector(Bearing) * 405;
-    BestPosition.Z = Bot.Location.Z;
-    BestCost = 10000000;
-    for (Ring = 0; Ring < 3; Ring++)
+    for (Ring = 0; Ring < 4; Ring++)
     {
-        Radius = 330 + Ring * 185;
-        for (Angle = 0; Angle < 12; Angle++)
+        Radius = 120 + Ring * 205;
+        for (Angle = 0; Angle < 8; Angle++)
         {
             Probe = Goal.Location + vector(Bearing) * Radius;
-            Bearing.Yaw += 5461;
+            Bearing.Yaw += 8192;
             for (LevelIndex = 0; LevelIndex < 2; LevelIndex++)
             {
                 if (LevelIndex == 0)
-                    Probe.Z = Bot.Location.Z + 100;
+                    Probe.Z = Bot.Location.Z + 110;
                 else
-                    Probe.Z = Goal.Location.Z + 40;
-                if (Bot.Trace(Surface, SurfaceNormal, Probe - vect(0,0,490), Probe, false) == None
+                    Probe.Z = Goal.Location.Z + 70;
+                if (Bot.Trace(Surface, SurfaceNormal, Probe - vect(0,0,640), Probe, false) == None
                     || SurfaceNormal.Z < 0.7)
                     continue;
                 Surface.Z += Bot.CollisionHeight + 3;
-                Cost = VSize(Surface - Bot.Location);
-                if (Cost >= BestCost)
-                    continue;
-                bReachable = Bot.PointReachable(Surface);
-                if (!bReachable)
-                    Cost += 360;
-                if (Cost < BestCost && (Roaming == None || Roaming.SafeLanding(Bot, Surface))
-                    && PlanThrow(Bot, ThrowStart(Bot, Surface, Goal.Location), Goal.Location, LaunchVelocity))
-                {
-                    BestCost = Cost;
-                    BestPosition = Surface;
-                }
+                ConsiderShotPosition(Bot, Goal, Roaming, Surface, Approach, BestCost, BestPosition, PathChecks);
             }
         }
-        Bearing.Yaw += 2730;
+        Bearing.Yaw += 2249;
     }
-    return BestPosition;
+    for (Point = Level.NavigationPointList; Point != None && PathChecks < 8; Point = Point.NextNavigationPoint)
+        if (PathNode(Point) != None && VSize(Point.Location - Goal.Location) < 1000)
+            ConsiderShotPosition(Bot, Goal, Roaming, Point.Location, Approach, BestCost, BestPosition, PathChecks);
+    return BestCost < 10000000;
 }
 
-function ApproachGoal(Bots Bot, HeadBallZone Goal, LimbWeapon Ball, PaydorBotRoaming Roaming)
+function FollowShotPlan(Bots Bot, LimbWeapon Ball, PaydorBotRoaming Roaming, out ShotApproach Approach)
 {
-    local int Slot;
-    local vector Position;
-    local Actor Step;
+    local HeadBallZone Goal, BestGoal;
+    local vector Position, BestPosition;
+    local float Cost, BestCost, Now;
+    local int Index;
 
-    Slot = ApproachSlot(Bot);
-    if (Slot < 0)
-        return;
-    if (Approaches[Slot].Goal != Goal || Approaches[Slot].Ball != Ball
-        || Level.TimeSeconds >= Approaches[Slot].ReplanAt)
+    Now = Level.TimeSeconds;
+    if (Approach.Ball != Ball)
     {
-        Approaches[Slot].Goal = Goal;
-        Approaches[Slot].Ball = Ball;
-        Approaches[Slot].Position = FindShotPosition(Bot, Goal, Roaming);
-        Approaches[Slot].ReplanAt = Level.TimeSeconds + 3;
+        Approach.Ball = Ball;
+        Approach.Goal = None;
+        Approach.ReplanAt = 0;
+        Approach.NextFailure = 0;
+        for (Index = 0; Index < ArrayCount(Approach.FailedUntil); Index++)
+            Approach.FailedUntil[Index] = 0;
     }
-    Position = Approaches[Slot].Position;
-    if (Bot.PointReachable(Position))
+    if (Approach.Goal != None)
     {
-        if (!Bot.IsInState('Wandering') || VSize(Bot.Destination - Position) > 30 || VSize(Bot.Velocity) < 10)
+        if (VSize(Bot.Location - Approach.Position) <= 55
+            || (Now >= Approach.ProgressUntil && VSize(Bot.Location - Approach.Origin) < 50))
         {
-            Bot.Destination = Position;
-            Bot.PlayMoving();
-            Bot.GotoState('Wandering', 'Moving');
+            Index = Approach.NextFailure;
+            Approach.FailedPositions[Index] = Approach.Position;
+            Approach.FailedUntil[Index] = Now + 9;
+            Approach.NextFailure = (Index + 1) % ArrayCount(Approach.FailedUntil);
+            Approach.ReplanAt = 0;
+            Approach.Goal = None;
         }
-        return;
+        else if (Now < Approach.ReplanAt)
+        {
+            if (Now >= Approach.ProgressUntil)
+            {
+                Approach.Origin = Bot.Location;
+                Approach.ProgressUntil = Now + 2.5;
+            }
+            Roaming.FollowObjective(Bot, Approach.Position);
+            return;
+        }
     }
-    Step = Bot.FindPathTo(Position,, true);
-    if (Step != None && MoveTowardObjective(Bot, Step))
-        return;
-    FollowPosition(Bot, Position);
+    if (Now >= Approach.ReplanAt)
+    {
+        BestCost = 10000000;
+        foreach AllActors(class'HeadBallZone', Goal)
+            if (CanScore(Bot, Goal) && VSize(Bot.Location - Goal.Location) < 2400
+                && FindShotPosition(Bot, Goal, Roaming, Approach, Position, Cost) && Cost < BestCost)
+            {
+                BestGoal = Goal;
+                BestCost = Cost;
+                BestPosition = Position;
+            }
+        Approach.Goal = BestGoal;
+        Approach.ReplanAt = Now + 1.4 + FRand() * 0.65;
+        if (BestGoal != None)
+        {
+            Approach.Position = BestPosition;
+            Approach.Origin = Bot.Location;
+            Approach.ProgressUntil = Now + 2.5;
+            Approach.ReplanAt = Now + 6;
+            Roaming.ContinueTraversal(Bot, true);
+            Roaming.FollowObjective(Bot, BestPosition);
+            return;
+        }
+    }
+    Roaming.ExploreObjective(Bot);
 }
 
 function bool CanScore(Bots Bot, HeadBallZone Goal)
@@ -351,26 +410,82 @@ function bool CanScore(Bots Bot, HeadBallZone Goal)
 
 function CarryToGoal(Bots Bot, LimbWeapon Ball)
 {
-    local HeadBallZone Goal, BestGoal;
+    local HeadBallZone Goal;
     local PaydorBotRoaming Roaming;
-    local float Distance, BestDistance;
+    local int Slot;
 
-    BestDistance = 10000000;
     foreach AllActors(class'HeadBallZone', Goal)
+        if (CanScore(Bot, Goal) && ThrowAtGoal(Bot, Ball, Goal))
+            return;
+    Roaming = GetNavigator();
+    Slot = ApproachSlot(Bot);
+    if (Roaming != None && Slot >= 0)
+        FollowShotPlan(Bot, Ball, Roaming, Approaches[Slot]);
+}
+
+function ReadyTeam(PaydorHeadBall Game, Bots Bot)
+{
+    local HBGamePump Switch, Closest;
+    local Pawn Participant;
+    local rotator Facing;
+    local vector SwitchFloor;
+    local float Distance, BestDistance;
+    local int Team;
+    local PaydorBotRoaming Roaming;
+
+    Team = Bot.PlayerReplicationInfo.Team;
+    Bot.bHeadBallObjective = false;
+    if (Game.bCountingDown || Team >= Game.MaxTeams || Game.TeamRequired[Team] == 0 || Game.TeamReady[Team] != 0)
+        return;
+    if (Game.HasHumanOnTeam(Team))
     {
-        if (!CanScore(Bot, Goal))
-            continue;
-        Distance = VSize(Goal.Location - Bot.Location);
-        if (Distance < BestDistance)
+        ReadySince[Team] = 0;
+        return;
+    }
+    if (ReadySince[Team] == 0)
+        ReadySince[Team] = Level.TimeSeconds;
+    if (Level.TimeSeconds - ReadySince[Team] > 55)
+    {
+        Game.LoginTeam(Bot);
+        return;
+    }
+    BestDistance = 10000000;
+    foreach AllActors(class'HBGamePump', Switch)
+        if (Switch.TeamNumber == Team && !Switch.bAdminOverride && Switch.bInitiallyActive
+            && !Switch.IsInState('Dormant'))
         {
-            BestGoal = Goal;
-            BestDistance = Distance;
+            Distance = VSize(Switch.Location - Bot.Location);
+            if (Distance < BestDistance)
+            {
+                BestDistance = Distance;
+                Closest = Switch;
+            }
         }
+    if (Closest == None)
+        return;
+    for (Participant = Level.PawnList; Participant != None; Participant = Participant.NextPawn)
+        if (Participant != Bot && Bots(Participant) != None && Participant.Health > 0 && !Participant.bHidden
+            && Participant.PlayerReplicationInfo != None && Participant.PlayerReplicationInfo.Team == Team
+            && VSize(Closest.Location - Participant.Location) + 35 < BestDistance
+            && (Participant.FastTrace(Closest.Location) || !Bot.FastTrace(Closest.Location)))
+            return;
+    Bot.bHeadBallObjective = true;
+    if (BestDistance <= Bot.CollisionRadius + 65 && Bot.LineOfSightTo(Closest))
+    {
+        Facing = rotator(Closest.Location - Bot.Location);
+        Facing.Pitch = 0;
+        Bot.SetRotation(Facing);
+        Bot.DesiredRotation = Facing;
+        // The stock switch validates PlayerPawn in CanBeUsed. Fire its ordinary pump action for this bot.
+        if (!Closest.UseTrigger(Bot) && Game.TeamReady[Team] == 0)
+            Closest.Fired(Bot);
+        return;
     }
     Roaming = GetNavigator();
-    if (BestGoal != None && !ThrowAtGoal(Bot, Ball, BestGoal)
-        && (Roaming == None || !Roaming.ContinueTraversal(Bot)))
-        ApproachGoal(Bot, BestGoal, Ball, Roaming);
+    if (Roaming != None && Roaming.FloorAt(Bot, Closest.Location, SwitchFloor))
+        Roaming.FollowObjective(Bot, SwitchFloor, Closest);
+    else
+        MoveTowardObjective(Bot, Closest);
 }
 
 function bool LooseBall(LimbWeapon Ball)
@@ -485,7 +600,7 @@ event Tick(float DeltaTime)
     local bool bDecide;
 
     Game = PaydorHeadBall(Level.Game);
-    if (Game == None || !Game.bGameStarted || Game.bGameEnded || Level.NextURL != "")
+    if (Game == None || Game.bGameEnded || Level.NextURL != "")
         return;
     bDecide = Level.TimeSeconds >= NextDecision;
     if (bDecide)
@@ -495,6 +610,12 @@ event Tick(float DeltaTime)
         Bot = Bots(Participant);
         if (Bot == None || Bot.Health <= 0 || Bot.bHidden || Bot.PlayerReplicationInfo == None)
             continue;
+        if (!Game.bGameStarted)
+        {
+            if (bDecide && Bot.Physics == PHYS_Walking && !Bot.bPauseForPassing)
+                ReadyTeam(Game, Bot);
+            continue;
+        }
         if (Bot.BodyPartMissing(BODYPART_RARM1))
             DropCarriedBall(Bot);
         else if (Head(Bot.HeadBallItem) == None)

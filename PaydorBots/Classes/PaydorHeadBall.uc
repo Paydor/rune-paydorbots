@@ -27,24 +27,62 @@ function PostBeginPlay()
     Spawn(class'PaydorHeadBallAI');
 }
 
-function bool CheckTeamsReady()
+function bool HasHumanOnTeam(int Team)
 {
     local Pawn Participant;
-    local int Team, ActiveTeams;
-    local int Humans[4];
 
     for (Participant = Level.PawnList; Participant != None; Participant = Participant.NextPawn)
         if (PlayerPawn(Participant) != None && Participant.PlayerReplicationInfo != None
-            && !Participant.PlayerReplicationInfo.bIsSpectator && Participant.PlayerReplicationInfo.Team < 4)
-            Humans[Participant.PlayerReplicationInfo.Team]++;
+            && !Participant.PlayerReplicationInfo.bIsSpectator && Participant.PlayerReplicationInfo.Team == Team)
+            return true;
+    return false;
+}
+
+function bool HasReadySwitch(int Team)
+{
+    local HBGamePump Switch;
+    foreach AllActors(class'HBGamePump', Switch)
+        if (Switch.TeamNumber == Team && !Switch.bAdminOverride)
+            return true;
+    return false;
+}
+
+function bool CheckTeamsReady()
+{
+    local int Team, ActiveTeams;
+
     for (Team = 0; Team < MaxTeams; Team++)
         if (TeamRequired[Team] == 1 && Teams[Team].Size > 0)
         {
             ActiveTeams++;
-            if (Humans[Team] > 0 && TeamReady[Team] == 0)
+            if (TeamReady[Team] == 0 && (HasHumanOnTeam(Team) || HasReadySwitch(Team)))
                 return false;
         }
     return ActiveTeams >= 2;
+}
+
+function LoginTeam(Pawn Participant)
+{
+    local int Team;
+    local HeadBallGameReplicationInfo Match;
+
+    if (Bots(Participant) == None)
+    {
+        Super.LoginTeam(Participant);
+        return;
+    }
+    if (bGameStarted || bCountingDown || Participant.PlayerReplicationInfo == None)
+        return;
+    Team = Participant.PlayerReplicationInfo.Team;
+    if (Team >= MaxTeams || TeamReady[Team] != 0 || HasHumanOnTeam(Team))
+        return;
+    TeamReady[Team] = 1;
+    Match = HeadBallGameReplicationInfo(GameReplicationInfo);
+    if (Match != None)
+        Match.TeamsReady[Team] = 1;
+    BroadcastMessage(Participant.PlayerReplicationInfo.TeamName $ TeamLoginMessage, true);
+    if (CheckTeamsReady())
+        StartTheCountdown();
 }
 
 function Timer()

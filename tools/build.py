@@ -8,8 +8,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-MOD_PACKAGES = ("PaydorRB", "PaydorH", "PaydorBots")
-PACKAGES = ("Arena", "HeadBall", "JunModel", "HallsOfValhalla", *MOD_PACKAGES)
+PACKAGES = ("Arena", "HeadBall", "JunModel", "HallsOfValhalla", "PaydorBots")
 RESOURCE_DIRS = ("Textures", "Sounds", "Meshes", "Music")
 
 
@@ -29,7 +28,7 @@ def build(game, output, launcher):
     if not ini.is_file():
         ini = system / "Default.ini"
     original = ini.read_text(encoding="latin-1").splitlines()
-    included = {f"editpackages={package.casefold()}" for package in PACKAGES}
+    included = {f"editpackages={package.casefold()}" for package in (*PACKAGES, "PaydorRB", "PaydorH")}
     settings = [line for line in original if line.casefold().strip() not in included]
     index = max(index for index, line in enumerate(settings) if line.startswith("EditPackages="))
     settings[index + 1:index + 1] = [f"EditPackages={package}" for package in PACKAGES]
@@ -45,15 +44,12 @@ def build(game, output, launcher):
         for directory in RESOURCE_DIRS:
             if (game / directory).is_dir():
                 shutil.copytree(game / directory, staging / directory, copy_function=link_or_copy)
-        for package in MOD_PACKAGES:
-            shutil.copytree(ROOT / package, staging / package)
+        shutil.copytree(ROOT / "PaydorBots", staging / "PaydorBots")
         shutil.copyfile(ini.with_name("DefUser.ini"), build_system / "User.ini")
         (build_system / "MakePaydorBots.ini").write_bytes(("\r\n".join(settings) + "\r\n").encode("latin-1"))
         executable = "UCC.exe" if launcher else str(build_system / "UCC.exe")
         subprocess.run(launcher + [executable, "make", "ini=MakePaydorBots.ini"], cwd=build_system, check=True, timeout=120)
         output.parent.mkdir(parents=True, exist_ok=True)
-        for package in MOD_PACKAGES[:-1]:
-            shutil.copyfile(build_system / f"{package}.u", output.parent / f"{package}.u")
         shutil.copyfile(build_system / "PaydorBots.u", output)
 
 

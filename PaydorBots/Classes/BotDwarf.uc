@@ -1,4 +1,4 @@
-class BotDwarf extends PaydorH;
+class BotDwarf extends ValhallaBot;
 
 function Texture PainSkin(int BodyPart)
 {

@@ -1,4 +1,4 @@
-class BotMongol extends PaydorH;
+class BotMongol extends ValhallaBot;
 
 function Texture PainSkin(int BodyPart)
 {

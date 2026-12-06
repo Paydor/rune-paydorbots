@@ -1,26 +1,26 @@
-class BotWren extends PaydorH;
+class BotValkyrie2 extends ValhallaBot;
 
 function Texture PainSkin(int BodyPart)
 {
     switch(BodyPart)
     {
         case BODYPART_TORSO:
-            SkelGroupSkins[1] = Texture'V2_bodypain';
+            SkelGroupSkins[1] = Texture'ValkyrieV_bodypain';
             break;
         case BODYPART_HEAD:
-            SkelGroupSkins[2] = Texture'V2_headpain';
+            SkelGroupSkins[2] = Texture'ValkyrieV_headpain';
             break;
         case BODYPART_LARM1:
-            SkelGroupSkins[5] = Texture'V2_armlegpain';
+            SkelGroupSkins[5] = Texture'ValkyrieV_armlegpain';
             break;
         case BODYPART_RARM1:
-            SkelGroupSkins[6] = Texture'V2_armlegpain';
+            SkelGroupSkins[6] = Texture'ValkyrieV_armlegpain';
             break;
         case BODYPART_LLEG1:
-            SkelGroupSkins[10] = Texture'V2_armlegpain';
+            SkelGroupSkins[10] = Texture'ValkyrieV_armlegpain';
             break;
         case BODYPART_RLEG1:
-            SkelGroupSkins[8] = Texture'V2_armlegpain';
+            SkelGroupSkins[8] = Texture'ValkyrieV_armlegpain';
             break;
     }
 
@@ -66,12 +66,14 @@ function class<Actor> SeveredLimbClass(int BodyPart)
     switch(BodyPart)
     {
         case BODYPART_LARM1:
+            return class'ValkyrieArm';
         case BODYPART_RARM1:
-            return class'WrenArm';
+            return class'ValkyrieArm';
         case BODYPART_HEAD:
-            return class'WrenHead';
+            return class'ValkyrieHead';
             break;
     }
+
     return None;
 }
 
@@ -83,16 +85,4 @@ defaultproperties
     Die2=Sound'CreaturesSnd.Val.valdeath02'
     Die3=Sound'CreaturesSnd.Val.valdeath03'
     SubstituteMesh=SkelModel'HallsOfValhalla.Valkyrie'
-    SkelGroupSkins(0)=Texture'HallsOfValhalla.v2_head'
-    SkelGroupSkins(1)=Texture'HallsOfValhalla.v2_Body'
-    SkelGroupSkins(2)=Texture'HallsOfValhalla.v2_head'
-    SkelGroupSkins(3)=Texture'HallsOfValhalla.v2_Armleg'
-    SkelGroupSkins(4)=Texture'HallsOfValhalla.v2_Armleg'
-    SkelGroupSkins(5)=Texture'HallsOfValhalla.v2_Armleg'
-    SkelGroupSkins(6)=Texture'HallsOfValhalla.v2_Armleg'
-    SkelGroupSkins(7)=Texture'HallsOfValhalla.v2_Armleg'
-    SkelGroupSkins(8)=Texture'HallsOfValhalla.v2_Armleg'
-    SkelGroupSkins(9)=Texture'HallsOfValhalla.v2_Armleg'
-    SkelGroupSkins(10)=Texture'HallsOfValhalla.v2_Armleg'
-    SkelGroupSkins(11)=Texture'HallsOfValhalla.v2_head'
 }

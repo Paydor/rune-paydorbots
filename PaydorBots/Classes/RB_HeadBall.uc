@@ -1,5 +1,5 @@
 class RB_HeadBall extends HeadBallGame
-    config(PaydorRB);
+    config(PaydorBots);
 
 var() globalconfig int  MinPlayers;
 var   int           NumBots;
@@ -59,10 +59,10 @@ function Timer()
 
 function bool RestartPlayer( pawn aPlayer )
 {
-    local PaydorH B;
+    local ValhallaBot B;
     local bool bResult;
 
-    B = PaydorH(aPlayer);
+    B = ValhallaBot(aPlayer);
     if ( (B != None)
         && (Level.NetMode != NM_Standalone)
         && TooManyBots() )
@@ -109,7 +109,7 @@ function bool CheckTeamsReady()
 function bool AddBot()
 {
     local NavigationPoint StartSpot;
-    local PaydorH NewBot;
+    local ValhallaBot NewBot;
     local int BotN, DesiredTeam;
 
     BotN = BotConfig.ChooseBotInfo();
@@ -121,7 +121,7 @@ function bool AddBot()
         return false;
     }
 
-    NewBot = Spawn(class<PaydorH>(BotConfig.GetBotClass(BotN)),,,StartSpot.Location,StartSpot.Rotation);
+    NewBot = Spawn(class<ValhallaBot>(BotConfig.GetBotClass(BotN)),,,StartSpot.Location,StartSpot.Rotation);
 
     if ( NewBot == None )
         return false;
@@ -189,7 +189,7 @@ function bool AddBot()
 function Logout(pawn Exiting)
 {
     Super.Logout(Exiting);
-    if ( Exiting.IsA('PaydorH') )
+    if ( Exiting.IsA('ValhallaBot') )
         NumBots--;
     if ( (Level.NetMode != NM_Standalone) && NeedPlayers() && !AddBot() )
         RemainingBots++;
@@ -208,8 +208,8 @@ function bool NeedPlayers()
 defaultproperties
 {
     InitialBots=4
-    BotConfigType=Class'PaydorH.HOVBotInfo'
-    SettingsMenuType="PaydorH.HBGameSettingsSC"
+    BotConfigType=Class'PaydorBots.HOVBotInfo'
+    SettingsMenuType="PaydorBots.HBGameSettingsSC"
     BeaconName="RBHeadBall"
     GameName="RB Head-Ball"
 }

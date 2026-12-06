@@ -1,5 +1,5 @@
 class RB_ArenaGame extends ArenaGameInfo
-    config(PaydorRB);
+    config(PaydorBots);
 
 var() globalconfig int  MinPlayers;
 var   int           NumBots;
@@ -610,7 +610,7 @@ event PostLogin( playerpawn NewPlayer )
 function bool AddBot()
 {
     local NavigationPoint StartSpot;
-    local PaydorH NewBot;
+    local ValhallaBot NewBot;
     local int BotN;
 
     Difficulty = BotConfig.Difficulty;
@@ -623,7 +623,7 @@ function bool AddBot()
         return false;
     }
 
-    NewBot = Spawn(class<PaydorH>(BotConfig.GetBotClass(BotN)),,,StartSpot.Location,StartSpot.Rotation);
+    NewBot = Spawn(class<ValhallaBot>(BotConfig.GetBotClass(BotN)),,,StartSpot.Location,StartSpot.Rotation);
 
     if ( NewBot == None )
         return false;
@@ -692,8 +692,8 @@ function bool NeedPlayers()
 defaultproperties
 {
     InitialBots=4
-    BotConfigType=Class'PaydorH.HOVBotInfo'
-    SettingsMenuType="PaydorH.ARGameSettingsSC"
+    BotConfigType=Class'PaydorBots.HOVBotInfo'
+    SettingsMenuType="PaydorBots.ARGameSettingsSC"
     BeaconName="RBArena"
     GameName="RB Arena-Match"
 }

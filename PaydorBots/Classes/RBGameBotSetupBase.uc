@@ -173,7 +173,7 @@ defaultproperties
     DefaultsText="Reset"
     DefaultsHelp="Reset all bot configurations to their default settings."
     ControlOffset=35
-    PlayerBaseClass="PaydorRB.Bots"
+    PlayerBaseClass="PaydorBots.Bots"
     NameHelp="Set this bot's name."
     TeamText="Color:"
     TeamHelp="Select the team color for this bot."

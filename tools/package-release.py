@@ -4,7 +4,7 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGES = ("System/PaydorBots.u", "System/PaydorRB.u", "System/PaydorH.u")
+PACKAGES = ("System/PaydorBots.u",)
 FILES = PACKAGES + ("System/PaydorBots.int", "README.md", "RuneBots-v2b-Readme.txt")
 
 

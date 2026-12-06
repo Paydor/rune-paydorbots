@@ -2866,6 +2866,12 @@ state PaydorTravel
 Moving:
     PlayMoving();
     MoveTo(Destination);
+    Goto('Hold');
+
+FollowActor:
+    PlayMoving();
+    if (MoveTarget != None)
+        MoveToward(MoveTarget);
 Hold:
     Acceleration = vect(0,0,0);
     PlayWaiting();

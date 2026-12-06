@@ -35,6 +35,8 @@ struct BotTrail
     var float LiftHeight;
     var vector LastObjective;
     var float NextObjectiveRoute;
+    var vector RouteStep, RouteOrigin, FailedRouteStep;
+    var float RouteStartedAt, FailedStepUntil, NextSample;
     var vector AreaPositions[8];
     var int NextAreaPosition, AreaPositionCount;
     var float NextAreaSample, ExploreAfter, ExploreUntil, RepathAfter;
@@ -51,17 +53,20 @@ struct BotTrail
 var BotTrail Trails[32];
 var bool bHasPaths;
 var PaydorFloorProbe FloorProbe;
+var PaydorNavigation Navigation;
 
 event PostBeginPlay()
 {
-    local PathNode Waypoint;
+    local NavigationPoint Waypoint;
 
     Super.PostBeginPlay();
-    foreach AllActors(class'PathNode', Waypoint)
-    {
-        bHasPaths = true;
-        break;
-    }
+    Navigation = Spawn(class'PaydorNavigation');
+    for (Waypoint = Level.NavigationPointList; Waypoint != None; Waypoint = Waypoint.NextNavigationPoint)
+        if (Waypoint.NumPaths() > 0)
+        {
+            bHasPaths = true;
+            break;
+        }
     SetTimer(0.25, true);
 }
 
@@ -89,6 +94,9 @@ function int GetTrail(Bots Bot)
         Trails[EmptySlot].Lift = None;
         Trails[EmptySlot].NextInteraction = 0;
         Trails[EmptySlot].NextObjectiveRoute = 0;
+        Trails[EmptySlot].RouteStartedAt = 0;
+        Trails[EmptySlot].FailedStepUntil = 0;
+        Trails[EmptySlot].NextSample = Level.TimeSeconds + FRand();
         Trails[EmptySlot].ProgressOrigin = Bot.Location;
         Trails[EmptySlot].LastProgress = Level.TimeSeconds;
         Trails[EmptySlot].AvoidUntil = 0;
@@ -171,7 +179,7 @@ function bool ClearBody(Bots Bot, vector Start, vector End)
 
 function bool SafeLanding(Bots Bot, vector Point)
 {
-    if (FloorProbe == None)
+    if (FloorProbe == None || FloorProbe.bDeleteMe)
         FloorProbe = Spawn(class'PaydorFloorProbe',,, Bot.Location);
     return FloorProbe != None && FloorProbe.SetLocation(Point)
         && !FloorProbe.Region.Zone.bWaterZone && !FloorProbe.Region.Zone.bPainZone
@@ -210,10 +218,12 @@ function float DropDamage(float ImpactSpeed)
 
 function bool SafeObjectiveDrop(Bots Bot, vector Landing, vector Target)
 {
-    local float Speed;
-    if (VSize(Target - Bot.Location) - VSize(Target - Landing) < 70)
+    local float Speed, Progress;
+    Progress = VSize(Target - Bot.Location) - VSize(Target - Landing);
+    if (Progress < 70)
         return false;
-    if (!Bot.FastTrace(Target, Landing + vect(0,0,20)))
+    if (!Bot.FastTrace(Target, Landing + vect(0,0,20))
+        && (Progress < 130 || Abs(Target.Z - Landing.Z) + 145 > Abs(Target.Z - Bot.Location.Z)))
         return false;
     Speed = DropImpactSpeed(Bot, Bot.Location.Z - Landing.Z);
     return Speed < 1925 && DropDamage(Speed + 45) + 4 < Bot.Health;
@@ -635,7 +645,7 @@ function bool FindLocalRoute(Bots Bot, out BotTrail Trail, optional bool bObject
     local rotator Facing;
     local Actor Obstacle;
     local Mover Door;
-    local int Probe;
+    local int Probe, Samples;
     local float Score, BestScore, Offset, Range, MinimumStep;
 
     BestScore = -10000;
@@ -673,6 +683,11 @@ function bool FindLocalRoute(Bots Bot, out BotTrail Trail, optional bool bObject
         }
         if (!FloorAt(Bot, Desired, Goal) || !Bot.PointReachable(Goal))
             continue;
+        if (bObjective && Navigation != None && Samples < 3)
+        {
+            Navigation.Observe(Self, Bot, Goal);
+            Samples++;
+        }
         Score = MovementScore(Bot, Trail, Goal, Direction);
         if (bObjective)
             Score += 1.6 * (VSize(Target - Bot.Location) - VSize(Target - Goal));
@@ -850,21 +865,102 @@ function bool ContinueExploring(Bots Bot, out BotTrail Trail)
     return true;
 }
 
-function bool FollowObjective(Bots Bot, vector Target)
+function bool FollowObjective(Bots Bot, vector Target, optional Actor TargetActor)
 {
     local int Slot;
     Slot = GetTrail(Bot);
     if (Slot < 0)
         return false;
-    if (Level.TimeSeconds < Trails[Slot].NextObjectiveRoute && Bot.IsInState('Wandering')
-        && VSize(Target - Trails[Slot].LastObjective) < 120 && VSize(Bot.Velocity) > 15)
+    if (Bot.bPauseForPassing || HandlePendingTravel(Bot, Trails[Slot]))
         return true;
-    RecordVisit(Bot, Trails[Slot]);
-    if (!FindLocalRoute(Bot, Trails[Slot], true, Target))
+    return FollowRoute(Bot, Trails[Slot], Target, TargetActor);
+}
+
+function bool FollowRoute(Bots Bot, out BotTrail Trail, vector Target, Actor TargetActor)
+{
+    local vector Step;
+    local Actor NativeStep;
+    local bool bSameTarget, bHaveStep;
+    local float Now;
+
+    Now = Level.TimeSeconds;
+    bSameTarget = VSize(Trail.LastObjective - Target) < 110;
+    if (bSameTarget && Now < Trail.NextObjectiveRoute)
+        return true;
+    if (bSameTarget && Trail.RouteStartedAt > 0 && Now - Trail.RouteStartedAt >= 0.9
+        && VSize(Bot.Location - Trail.RouteOrigin) < 32 && VSize(Trail.RouteStep - Bot.Location) > 42)
+    {
+        Trail.FailedRouteStep = Trail.RouteStep;
+        Trail.FailedStepUntil = Now + 4.5;
+    }
+
+    Trail.LastObjective = Target;
+    Trail.NextObjectiveRoute = Now + 0.55;
+    if (VSize(Bot.Location - Target) < 29)
+        return true;
+    if ((TargetActor != None && Bot.ActorReachable(TargetActor)) || Bot.PointReachable(Target))
+    {
+        Step = Target;
+        bHaveStep = Abs(Step.Z - Bot.Location.Z) < Bot.MaxStepHeight + 20;
+    }
+    if (!bHaveStep && bHasPaths)
+    {
+        if (TargetActor != None)
+            NativeStep = Bot.FindPathToward(TargetActor,, true);
+        else
+            NativeStep = Bot.FindPathTo(Target,, true);
+        if (NativeStep != None)
+        {
+            Step = NativeStep.Location;
+            bHaveStep = true;
+        }
+    }
+    if (bHaveStep && (VSize(Step - Bot.Location) < 32
+        || (Now < Trail.FailedStepUntil && VSize(Step - Trail.FailedRouteStep) < 50)))
+        bHaveStep = false;
+    if (!bHaveStep && Navigation != None)
+        bHaveStep = Navigation.FindRoute(Self, Bot, Target, Step, Trail.FailedStepUntil, Trail.FailedRouteStep);
+    if (bHaveStep)
+    {
+        if (!Bot.IsInState('PaydorTravel') || VSize(Trail.RouteStep - Step) > 28
+            || VSize(Bot.Velocity) < 10)
+        {
+            Trail.RouteStep = Step;
+            if (Trail.RouteStartedAt <= 0 || VSize(Bot.Location - Trail.RouteOrigin) >= 32
+                || !bSameTarget || Now < Trail.FailedStepUntil)
+            {
+                Trail.RouteOrigin = Bot.Location;
+                Trail.RouteStartedAt = Now;
+            }
+            if (NativeStep != None && NativeStep.Location == Step)
+            {
+                Bot.MoveTarget = NativeStep;
+                Bot.GotoState('PaydorTravel', 'FollowActor');
+            }
+            else
+            {
+                Bot.Destination = Step;
+                Bot.GotoState('PaydorTravel', 'Moving');
+            }
+        }
+        return true;
+    }
+    Trail.RouteStartedAt = 0;
+    return FindLocalRoute(Bot, Trail, true, Target);
+}
+
+function bool ExploreObjective(Bots Bot)
+{
+    local int Slot;
+    Slot = GetTrail(Bot);
+    if (Slot < 0)
         return false;
-    Trails[Slot].LastObjective = Target;
-    Trails[Slot].NextObjectiveRoute = Level.TimeSeconds + 1.1;
-    return true;
+    if (HandlePendingTravel(Bot, Trails[Slot]) || ContinueExploring(Bot, Trails[Slot]))
+        return true;
+    StartExploring(Bot, Trails[Slot], Bot.Location);
+    if (ContinueExploring(Bot, Trails[Slot]))
+        return true;
+    return FindLocalRoute(Bot, Trails[Slot]);
 }
 
 function vector WalkingDirection(Bots Bot)
@@ -1101,25 +1197,7 @@ function Actor FindArenaQueue(Bots Bot)
 
 function WalkToArenaTarget(Bots Bot, Actor Target)
 {
-    local Actor Step;
-    local vector Goal;
-
-    if (Bot.ActorReachable(Target))
-        Goal = Target.Location;
-    else
-    {
-        // A pickup behind a wall is still a valid route goal on an authored path network.
-        Step = Bot.FindPathToward(Target,, true);
-        if (Step != None)
-            Goal = Step.Location;
-        else
-        {
-            FollowObjective(Bot, Target.Location);
-            return;
-        }
-    }
-    Bot.Destination = Goal;
-    Bot.GotoState('PaydorTravel', 'Moving');
+    FollowObjective(Bot, Target.Location, Target);
 }
 
 function HoldArenaBot(Bots Bot)
@@ -1251,6 +1329,11 @@ function GuideBot(Bots Bot, out BotTrail Trail)
     }
     if (Bot.Physics != PHYS_Walking)
         return;
+    if (Navigation != None && Level.TimeSeconds >= Trail.NextSample)
+    {
+        Trail.NextSample = Level.TimeSeconds + 1.7;
+        Navigation.Observe(Self, Bot, Bot.Location);
+    }
     RecordVisit(Bot, Trail);
     if (ResolvePassing(Bot, Trail))
     {
@@ -1259,6 +1342,8 @@ function GuideBot(Bots Bot, out BotTrail Trail)
         return;
     }
     if (PaydorArena(Level.Game) != None && PrepareArenaBot(PaydorArena(Level.Game), Bot, Trail))
+        return;
+    if (Bot.bHeadBallObjective)
         return;
     Enemy = Bot.Enemy;
     if (Enemy != None && Enemy.Health > 0 && Bot.InMeleeRange(Enemy) && Bot.LineOfSightTo(Enemy))
@@ -1319,7 +1404,7 @@ function GuideBot(Bots Bot, out BotTrail Trail)
     }
     if (Enemy != None && Enemy.Health > 0)
     {
-        if (FindLocalRoute(Bot, Trail, true, Enemy.Location))
+        if (FollowRoute(Bot, Trail, Enemy.Location, Enemy))
             Trail.LastProgress = Level.TimeSeconds - 0.55;
     }
     else if (FindLocalRoute(Bot, Trail, Level.TimeSeconds < Trail.NextObjectiveRoute + 0.8, Trail.LastObjective))

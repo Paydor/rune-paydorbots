@@ -1,4 +1,4 @@
-class BotGladiator extends PaydorH;
+class BotGladiator extends ValhallaBot;
 
 function Texture PainSkin(int BodyPart)
 {

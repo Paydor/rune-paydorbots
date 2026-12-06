@@ -1,5 +1,5 @@
 class RB_DeathMatch extends RuneGameInfo
-    config(PaydorRB);
+    config(PaydorBots);
 
 var() globalconfig int  FragLimit;
 var() globalconfig int  TimeLimit;
@@ -759,7 +759,7 @@ defaultproperties
     bChangeLevels=True
     bHardCoreMode=True
     InitialBots=4
-    BotConfigType=Class'PaydorRB.BotInfo'
+    BotConfigType=Class'PaydorBots.BotInfo'
     GlobalNameChange=" changed name to "
     NoNameChange=" is already in use"
     TimeMessage(0)="5 minutes left in the game!"
@@ -794,14 +794,14 @@ defaultproperties
     bDeathMatch=True
     DefaultWeapon=Class'RuneI.handaxe'
     ScoreBoardType=Class'RuneI.RuneScoreboard'
-    RulesMenuType="PaydorRB.RBGameRulesSC"
-    SettingsMenuType="PaydorRB.RBGameSettingsSC"
+    RulesMenuType="PaydorBots.RBGameRulesSC"
+    SettingsMenuType="PaydorBots.RBGameSettingsSC"
     MutatorMenuType="RMenu.RuneMenuMutatorScrollClient"
     MaplistMenuType="RMenu.RuneMenuMaplistScrollClient"
     GameUMenuType="RMenu.RuneMenu"
     MultiplayerUMenuType="RMenu.RuneMenuMultiplayerTop"
     GameOptionsMenuType="RMenu.RuneMenuOptionsTop"
-    MapListType=Class'PaydorRB.BotDeathmatchMapList'
+    MapListType=Class'PaydorBots.BotDeathmatchMapList'
     MapPrefix="DM"
     BeaconName="DM"
     GameName="RB Death-Match"

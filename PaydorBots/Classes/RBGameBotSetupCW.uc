@@ -8,7 +8,7 @@ function LoadBots()
     local int i;
     local int NumBots;
 
-    C = class<BotInfo>(DynamicLoadObject("PaydorRB.BotInfo", class'Class'));
+    C = class<BotInfo>(DynamicLoadObject("PaydorBots.BotInfo", class'Class'));
     BotInfo = GetEntryLevel().Spawn(C);
 
     for(i=0;i<32;i++)

@@ -1,4 +1,4 @@
-class PaydorH extends Bots;
+class ValhallaBot extends Bots;
 
 function eAttitude AttitudeTo(Pawn Other)
 {

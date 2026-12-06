@@ -1,0 +1,38 @@
+class HOVBotInfo extends BotInfo
+    config(PaydorBots);
+
+defaultproperties
+{
+    BotClasses(0)="PaydorBots.BotWren"
+    BotClasses(1)="PaydorBots.BotValkyrie2"
+    BotClasses(2)="PaydorBots.BotSyrian"
+    BotClasses(3)="PaydorBots.BotSnake"
+    BotClasses(4)="PaydorBots.BotPirate"
+    BotClasses(5)="PaydorBots.BotMongol"
+    BotClasses(6)="PaydorBots.BotGladiator"
+    BotClasses(7)="PaydorBots.BotGladiator2"
+    BotClasses(8)="PaydorBots.BotDwarf"
+    BotClasses(9)="PaydorBots.BotWren"
+    BotClasses(10)="PaydorBots.BotValkyrie2"
+    BotClasses(11)="PaydorBots.BotSyrian"
+    BotClasses(12)="PaydorBots.BotSnake"
+    BotClasses(13)="PaydorBots.BotMongol"
+    BotClasses(14)="PaydorBots.BotGladiator"
+    BotClasses(15)="PaydorBots.BotPirate"
+    BotClasses(16)="PaydorBots.BotWren"
+    BotClasses(17)="PaydorBots.BotValkyrie2"
+    BotClasses(18)="PaydorBots.BotSyrian"
+    BotClasses(19)="PaydorBots.BotSnake"
+    BotClasses(20)="PaydorBots.BotPirate"
+    BotClasses(21)="PaydorBots.BotMongol"
+    BotClasses(22)="PaydorBots.BotGladiator"
+    BotClasses(23)="PaydorBots.BotGladiator2"
+    BotClasses(24)="PaydorBots.BotDwarf"
+    BotClasses(25)="PaydorBots.BotWren"
+    BotClasses(26)="PaydorBots.BotValkyrie2"
+    BotClasses(27)="PaydorBots.BotSyrian"
+    BotClasses(28)="PaydorBots.BotSnake"
+    BotClasses(29)="PaydorBots.BotMongol"
+    BotClasses(30)="PaydorBots.BotGladiator"
+    BotClasses(31)="PaydorBots.BotPirate"
+}
