@@ -53,6 +53,9 @@ struct BotTrail
     var int ArenaRestarts;
     var Actor ArenaTarget, MissedArenaTarget;
     var float ArenaPhaseUntil, ArenaTargetUntil, NextArenaRoute;
+    var Pawn TeamContact, UnreachableContact;
+    var vector ContactOrigin;
+    var float ContactProgressAt, ContactRecheckAt;
 };
 
 var BotTrail Trails[32];
@@ -102,6 +105,9 @@ function int GetTrail(Bots Bot)
         Trails[EmptySlot].RouteStartedAt = 0;
         Trails[EmptySlot].FailedStepUntil = 0;
         Trails[EmptySlot].NextSample = Level.TimeSeconds + FRand();
+        Trails[EmptySlot].TeamContact = None;
+        Trails[EmptySlot].UnreachableContact = None;
+        Trails[EmptySlot].ContactRecheckAt = 0;
         Trails[EmptySlot].ProgressOrigin = Bot.Location;
         Trails[EmptySlot].LastProgress = Level.TimeSeconds;
         Trails[EmptySlot].AvoidUntil = 0;
@@ -1433,6 +1439,79 @@ function bool PrepareArenaBot(PaydorArena Arena, Bots Bot, out BotTrail Trail)
     return true;
 }
 
+function Pawn FindTeamContact(Bots Bot, Pawn Unreachable)
+{
+    local Pawn Candidate, Nearest, Reachable;
+    local float Distance, NearestDistance, ReachableDistance;
+    local int Searches;
+
+    NearestDistance = 10000000;
+    ReachableDistance = NearestDistance;
+    for (Candidate = Level.PawnList; Candidate != None; Candidate = Candidate.NextPawn)
+        if (Candidate != Unreachable && Bot.IsMatchOpponent(Candidate))
+        {
+            Distance = VSize(Candidate.Location - Bot.Location);
+            if (Distance < NearestDistance)
+            {
+                Nearest = Candidate;
+                NearestDistance = Distance;
+            }
+            if (bHasPaths && Distance < ReachableDistance && Searches < 8)
+            {
+                Searches++;
+                if (Bot.FindPathToward(Candidate,, true) != None)
+                {
+                    Reachable = Candidate;
+                    ReachableDistance = Distance;
+                }
+            }
+        }
+    if (Reachable != None)
+        return Reachable;
+    return Nearest;
+}
+
+function bool SeekTeamContact(Bots Bot, out BotTrail Trail)
+{
+    local float Now;
+
+    if (Bot.IsMatchOpponent(Bot.Enemy) && Bot.LineOfSightTo(Bot.Enemy))
+    {
+        Trail.UnreachableContact = None;
+        Trail.TeamContact = None;
+        return false;
+    }
+    if (ContinueExploring(Bot, Trail))
+        return true;
+    Now = Level.TimeSeconds;
+    if (!Bot.IsMatchOpponent(Trail.TeamContact) || Now >= Trail.ContactRecheckAt)
+    {
+        Trail.TeamContact = FindTeamContact(Bot, Trail.UnreachableContact);
+        Trail.ContactOrigin = Bot.Location;
+        Trail.ContactProgressAt = Now + 3.2;
+        Trail.ContactRecheckAt = Now + 12;
+        if (Trail.TeamContact == None)
+        {
+            Trail.UnreachableContact = None;
+            return false;
+        }
+    }
+    if (Now >= Trail.ContactProgressAt)
+    {
+        if (VSize(Bot.Location - Trail.ContactOrigin) < 110)
+        {
+            Trail.UnreachableContact = Trail.TeamContact;
+            Trail.TeamContact = None;
+            Trail.NextObjectiveRoute = 0;
+            return ExploreObjective(Bot);
+        }
+        Trail.ContactOrigin = Bot.Location;
+        Trail.ContactProgressAt = Now + 3.2;
+    }
+    Bot.Enemy = None;
+    return FollowRoute(Bot, Trail, Trail.TeamContact.Location, Trail.TeamContact);
+}
+
 function GuideBot(Bots Bot, out BotTrail Trail)
 {
     local Mover Lift;
@@ -1492,10 +1571,18 @@ function GuideBot(Bots Bot, out BotTrail Trail)
         return;
     if (Bot.bHeadBallObjective)
         return;
-    if (Level.Game.IsA('PaydorDeathMatch')
+    if (Bot.UsesMatchTargeting()
         && (Bot.IsInState('Roaming') || Bot.IsInState('Wandering') || Bot.IsInState('PaydorTravel')
             || Bot.IsInState('Charging') || Bot.IsInState('Hunting'))
-        && Bot.FindDeathmatchOpponent())
+        && Bot.FindMatchOpponent())
+    {
+        Trail.ExploreUntil = 0;
+        return;
+    }
+    if (PaydorTeamGame(Level.Game) != None
+        && (Bot.IsInState('Roaming') || Bot.IsInState('Wandering') || Bot.IsInState('PaydorTravel')
+            || Bot.IsInState('Hunting') || Bot.IsInState('Charging'))
+        && SeekTeamContact(Bot, Trail))
         return;
     Enemy = Bot.Enemy;
     if (Enemy != None && Enemy.Health > 0 && Bot.InMeleeRange(Enemy) && Bot.LineOfSightTo(Enemy))

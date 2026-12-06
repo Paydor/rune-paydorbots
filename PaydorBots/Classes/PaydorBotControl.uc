@@ -201,6 +201,7 @@ function Timer()
 function bool Reconcile()
 {
     local int Desired, Count;
+    local PaydorTeamGame TeamGame;
     Desired = DesiredBots();
     Count = CountBots();
     while (Count > Desired)
@@ -215,6 +216,9 @@ function bool Reconcile()
             return false;
         Count++;
     }
+    TeamGame = PaydorTeamGame(Level.Game);
+    if (TeamGame != None)
+        TeamGame.BalanceBots();
     return true;
 }
 
