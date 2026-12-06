@@ -4,14 +4,14 @@ PaydorBots extends RuneBots v2b with bot respawns, team and objective play, and 
 
 - **Deathmatch and Team Deathmatch.** Bots stay in the match and respawn after death.
 - **Arena.** Bots join the queue, enter duels and play for round wins.
-- **Headball.** Bots pick up heads, look for a shot and score for their team. They also use limbs when limb scoring is enabled.
+- **Headball.** Bots hunt for loose heads after 1.5 seconds without a combat action, then go for the nearest goal that can score for their team. They look for heads and opponents even when those are out of sight, and aim blade attacks at the head in close combat. Limbs come after heads when limb scoring is enabled.
 - **Map navigation.** Bots use existing PathNodes on maps that have them and look for reachable ground on maps that lack them. They favor less recently visited routes and can ride supported lifts, use doors and pull reachable door levers. Complex scripted mechanisms can still need map-specific waypoints.
 
 ## Install
 
 1. Download `PaydorBots-vX.Y.Z.zip` from [Releases](https://github.com/Paydor/rune-paydorbots/releases).
 2. Extract it into your Rune Gold directory, the folder that contains `System`. This adds `System/PaydorBots.u` and `System/PaydorBots.int` alongside your game files.
-3. If RuneBots v2b is already installed, you are ready to play. On a fresh install, download [the original RuneBots v2b ZIP](https://www.moddb.com/mods/rune-bots/downloads/rune-bots-version-20). Copy the following four files from its `System` folder into your game's `System` folder, or run `Install-RuneBots-Dependency.ps1` from PowerShell in your Rune directory and enter the path to the ZIP.
+3. On a fresh installation, run `Install-RuneBots-Dependency.ps1` from PowerShell in your Rune directory. It checks for RuneBots v2b and uses `rb_v2bfull.zip` from your Rune folder or Downloads. If it needs the ZIP, it opens the official download page. You can also download [the original RuneBots v2b ZIP](https://www.moddb.com/mods/rune-bots/downloads/rune-bots-version-20) yourself and copy the following four files from its `System` folder into your game's `System` folder. An existing v2b installation already has them.
 
    - `RuneBots.u` and `RuneBots.int`
    - `HOVBots.u` and `HOVBots.int`

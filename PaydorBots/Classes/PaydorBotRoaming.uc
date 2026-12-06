@@ -11,9 +11,11 @@ struct BotTrail
     var vector BeyondDoor;
     var float WaitUntil, NextInteraction;
     var float LiftHeight;
+    var vector LastObjective;
+    var float NextObjectiveRoute;
 };
 
-var BotTrail Trails[16];
+var BotTrail Trails[32];
 var bool bHasPaths;
 
 event PostBeginPlay()
@@ -51,6 +53,7 @@ function int GetTrail(Bots Bot)
         Trails[EmptySlot].DoorLever = None;
         Trails[EmptySlot].Lift = None;
         Trails[EmptySlot].NextInteraction = 0;
+        Trails[EmptySlot].NextObjectiveRoute = 0;
     }
     return EmptySlot;
 }
@@ -282,22 +285,35 @@ function bool TryBoardLift(Bots Bot, out BotTrail Trail)
     return false;
 }
 
-function FindLocalRoute(Bots Bot, out BotTrail Trail)
+function bool FindLocalRoute(Bots Bot, out BotTrail Trail, optional bool bObjective, optional vector Target)
 {
     local vector Direction, Desired, Goal, BestGoal, Hit, HitNormal, Beyond;
     local rotator Facing;
     local Actor Obstacle;
     local Mover Door;
     local int Probe;
-    local float Score, BestScore, Offset;
+    local float Score, BestScore, Offset, Range, MinimumStep;
 
     BestScore = -10000;
     Offset = FRand() * 65536;
-    for (Probe = 0; Probe < 14; Probe++)
+    for (Probe = 0; Probe < 24; Probe++)
     {
-        Facing.Yaw = int(Offset) + Probe * 4681;
+        if (Probe < 14)
+        {
+            Facing.Yaw = int(Offset) + Probe * 4681;
+            Range = 260 + 260 * FRand();
+            MinimumStep = 85;
+        }
+        else
+        {
+            if (!bObjective || BestScore > 160)
+                break;
+            Facing.Yaw = int(Offset) + Probe * 6553;
+            Range = 80 + 60 * FRand();
+            MinimumStep = 38;
+        }
         Direction = vector(Facing);
-        Desired = Bot.Location + Direction * (260 + 260 * FRand());
+        Desired = Bot.Location + Direction * Range;
         Obstacle = Bot.Trace(Hit, HitNormal, Desired, Bot.Location, false);
         if (Obstacle != None)
         {
@@ -307,12 +323,14 @@ function FindLocalRoute(Bots Bot, out BotTrail Trail)
                 Beyond = Hit + Direction * 180;
             }
             Desired = Hit - Direction * (Bot.CollisionRadius + 12);
-            if (VSize(Desired - Bot.Location) < 85)
+            if (VSize(Desired - Bot.Location) < MinimumStep)
                 continue;
         }
         if (!FloorAt(Bot, Desired, Goal) || !Bot.PointReachable(Goal))
             continue;
         Score = MovementScore(Bot, Trail, Goal, Direction);
+        if (bObjective)
+            Score += 1.6 * (VSize(Target - Bot.Location) - VSize(Target - Goal));
         if (Score > BestScore)
         {
             BestGoal = Goal;
@@ -320,11 +338,37 @@ function FindLocalRoute(Bots Bot, out BotTrail Trail)
         }
     }
     if (Door != None && (BestScore < 200 || FRand() < 0.22) && TryDoor(Bot, Door, Beyond, Trail))
-        return;
+        return true;
     if (TryBoardLift(Bot, Trail))
-        return;
-    if (BestScore > -10000)
-        MoveAlong(Bot, BestGoal);
+        return true;
+    if (BestScore == -10000)
+        return false;
+    MoveAlong(Bot, BestGoal);
+    return true;
+}
+
+function bool ContinueTraversal(Bots Bot)
+{
+    local int Slot;
+    Slot = GetTrail(Bot);
+    return Slot >= 0 && HandlePendingTravel(Bot, Trails[Slot]);
+}
+
+function bool FollowObjective(Bots Bot, vector Target)
+{
+    local int Slot;
+    Slot = GetTrail(Bot);
+    if (Slot < 0)
+        return false;
+    if (Level.TimeSeconds < Trails[Slot].NextObjectiveRoute && Bot.IsInState('Wandering')
+        && VSize(Target - Trails[Slot].LastObjective) < 120 && VSize(Bot.Velocity) > 15)
+        return true;
+    RecordVisit(Bot, Trails[Slot]);
+    if (!FindLocalRoute(Bot, Trails[Slot], true, Target))
+        return false;
+    Trails[Slot].LastObjective = Target;
+    Trails[Slot].NextObjectiveRoute = Level.TimeSeconds + 1.1;
+    return true;
 }
 
 function GuideBot(Bots Bot, out BotTrail Trail)
