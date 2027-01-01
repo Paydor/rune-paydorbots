@@ -8,7 +8,8 @@ PACKAGES = ("System/PaydorBots.u",)
 FILES = PACKAGES + (
     "System/PaydorBots.int",
     "README.md",
-    "README.de.md",
+    "LICENSE",
+    "THIRD-PARTY-NOTICES.md",
     "RuneBots-v2b-Readme.txt",
     "docs/guide.md",
     "docs/images/lineup.jpg",

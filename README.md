@@ -1,6 +1,6 @@
 # PaydorBots for Rune Gold
 
-**[Download PaydorBots v0.1.0](https://github.com/Paydor/rune-paydorbots/releases/download/v0.1.0/PaydorBots-v0.1.0.zip)** · [Deutsche Anleitung](README.de.md) · [Server setup](docs/guide.md#dedicated-server)
+**[Download PaydorBots v0.1.0](https://github.com/Paydor/rune-paydorbots/releases/download/v0.1.0/PaydorBots-v0.1.0.zip)** · [Server setup](docs/guide.md#dedicated-server)
 
 Play Rune Gold multiplayer maps on your own or with friends. Bots join as opponents and teammates. When a friend joins, a bot makes room.
 
@@ -30,7 +30,7 @@ Up to **five bots** join automatically. You can leave **Minimum Players** at zer
 
 ## Pick a game
 
-Choose the game type with **PaydorBots** in its name. All four screenshots are from live bot matches.
+Choose the game type with **PaydorBots** in its name.
 
 | Deathmatch · `DM-Hildir` | Team Deathmatch · `DM-Team_ships` |
 | --- | --- |
@@ -73,4 +73,10 @@ That's **you + three bots**. The game remembers this number. Use `mutate paydorb
 
 [Paydor](https://www.hamm-software.com/) built PaydorBots on [RuneBots v2b and HOVBots](https://www.moddb.com/mods/rune-bots) by **Atif “eagleAR” Riaz**. Thanks to **Zodiak** for testing and suggestions, **Blade_Sword** for sharing the original archive and **Human Head Studios** for Rune and Halls of Valhalla.
 
-[Original RuneBots readme](RuneBots-v2b-Readme.txt) · [Source code](https://github.com/Paydor/rune-paydorbots)
+[Original RuneBots readme](RuneBots-v2b-Readme.txt)
+
+## License and source code
+
+Paydor's original code and changes are available under the [Mozilla Public License 2.0](LICENSE). See the [third-party notices](THIRD-PARTY-NOTICES.md) for RuneBots, HOVBots and game content.
+
+[Browse the source for v0.1.0](https://github.com/Paydor/rune-paydorbots/tree/v0.1.0) · [Download the source](https://github.com/Paydor/rune-paydorbots/archive/refs/tags/v0.1.0.zip)

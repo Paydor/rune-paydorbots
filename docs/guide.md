@@ -1,6 +1,6 @@
 # PaydorBots server and configuration guide
 
-[Quick start in English](../README.md) · [Schnellstart auf Deutsch](../README.de.md)
+[Back to the quick start](../README.md)
 
 ## Dedicated server
 
