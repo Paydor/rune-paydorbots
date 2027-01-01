@@ -2,6 +2,8 @@
 
 ## PaydorBots
 
+PaydorBots was developed by [Hamm Software](https://www.hamm-software.com).
+
 Paydor licenses the project's original UnrealScript code, changes to existing code and build scripts under the [Mozilla Public License 2.0](LICENSE).
 
 SPDX-License-Identifier: MPL-2.0

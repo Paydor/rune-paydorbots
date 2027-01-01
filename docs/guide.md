@@ -1,6 +1,6 @@
 # PaydorBots server and configuration guide
 
-[Back to the quick start](../README.md)
+PaydorBots was developed by [Hamm Software](https://www.hamm-software.com). [Back to the quick start](../README.md)
 
 ## Dedicated server
 

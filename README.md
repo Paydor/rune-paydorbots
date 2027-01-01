@@ -1,5 +1,7 @@
 # PaydorBots for Rune Gold
 
+Developed by [Hamm Software](https://www.hamm-software.com).
+
 **[Download PaydorBots v0.1.0](https://github.com/Paydor/rune-paydorbots/releases/download/v0.1.0/PaydorBots-v0.1.0.zip)** · [Server setup](docs/guide.md#dedicated-server)
 
 Play Rune Gold multiplayer maps on your own or with friends. Bots join as opponents and teammates. When a friend joins, a bot makes room.
@@ -71,7 +73,7 @@ That's **you + three bots**. The game remembers this number. Use `mutate paydorb
 
 ## Credits
 
-[Paydor](https://www.hamm-software.com/) built PaydorBots on [RuneBots v2b and HOVBots](https://www.moddb.com/mods/rune-bots) by **Atif “eagleAR” Riaz**. Thanks to **Zodiak** for testing and suggestions, **Blade_Sword** for sharing the original archive and **Human Head Studios** for Rune and Halls of Valhalla.
+[Hamm Software](https://www.hamm-software.com) developed PaydorBots using [RuneBots v2b and HOVBots](https://www.moddb.com/mods/rune-bots) by **Atif “eagleAR” Riaz**. Thanks to **Zodiak** for testing and suggestions, **Blade_Sword** for sharing the original archive and **Human Head Studios** for Rune and Halls of Valhalla.
 
 [Original RuneBots readme](RuneBots-v2b-Readme.txt)
 
