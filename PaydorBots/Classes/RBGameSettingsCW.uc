@@ -198,7 +198,8 @@ function LoadCurrentValues()
 
     TauntLabel.SetText(SkillTaunts[BotConfig.Default.Difficulty]);
     BaseCombo.SetSelectedIndex(BotConfig.Default.Difficulty);
-    AutoAdjustCheck.bChecked = BotConfig.Default.bAdjustSkill;
+    if (AutoAdjustCheck != None)
+        AutoAdjustCheck.bChecked = BotConfig.Default.bAdjustSkill;
     RandomCheck.bChecked = BotConfig.Default.bRandomOrder;
     NumBotsEdit.SetValue(string(Class<RB_DeathMatch>(ServerParent.GameClass).Default.MinPlayers));
 
