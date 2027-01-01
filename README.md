@@ -1,101 +1,76 @@
 # PaydorBots for Rune Gold
 
-PaydorBots extends RuneBots v2b with bot respawns, team and objective play, and navigation on maps without authored waypoints. It works with Rune Gold, including the Gold Remastered setup used for testing.
+**[Download PaydorBots v0.1.0](https://github.com/Paydor/rune-paydorbots/releases/download/v0.1.0/PaydorBots-v0.1.0.zip)** · [Deutsche Anleitung](README.de.md) · [Server setup](docs/guide.md#dedicated-server)
 
-The original Rune maps shipped without dedicated bot routes. PaydorBots find their own way and build a shared navigation graph from scratch each match. They also use the map's navigation actors and any RuneBots waypoints that are available.
+Play Rune Gold multiplayer maps on your own or with friends. Bots join as opponents and teammates. When a friend joins, a bot makes room.
 
-Improvements and forks are welcome. [PaydorBots source repository](https://github.com/Paydor/rune-paydorbots)
+![Five PaydorBots posing with weapons and shields in Rune Gold](docs/images/lineup.jpg)
 
-- **Deathmatch and Team Deathmatch.** Bots and human opponents have the same targeting priority. In Team Deathmatch the bots spread out across opponents, look for a usable flank when a teammate is already pursuing the same opponent, and switch sides when needed to even the teams. Existing bots make the switch without a respawn, and the balance stays within the configured fill target.
-- **Arena.** Bots can play Arena matches. They look for a weapon and a compatible shield, then enter the queue and wait for their turn to fight.
-- **Headball.** Bots play and score in Headball. They activate the ready switch for an all-bot team, collect heads, escort carriers and guard goals. They can use jump pads to take an airborne shot when the basket is clear. Automatic balance moves existing bots between the teams available on that map without a respawn or score penalty. Human players choose their own team.
-- **Combat.** Bots swing within melee reach or just before a closing opponent enters reach. They can feint, make room for a long weapon, sidestep or counter when their opponent finishes a swing. Higher difficulty improves reactions and defensive decisions. Weapon damage and bot health stay at their normal values. Bots occasionally throw a weapon across a clear lane.
-- **Map navigation.** Bots use Rune's authored waypoints and build a shared graph of walkable ground as they explore. They remember successful crossings at doors, lifts and jump pads for the current map. Each bot also remembers approaches that blocked its progress and gives repeated failures a longer cooldown. They make room in passages, use levers, steer toward a landing spot and estimate whether a drop is survivable. Custom scripted mechanisms can require map-specific support.
+*Five bots pose for a group shot on `DM-Havlamahl`.*
 
-## Install
+## Install two files
 
-1. Download the [current repository ZIP](https://github.com/Paydor/rune-paydorbots/archive/refs/heads/main.zip), or use a packaged ZIP from [Releases](https://github.com/Paydor/rune-paydorbots/releases) when one is available.
-2. Open the ZIP and copy `System/PaydorBots.u` and `System/PaydorBots.int` into your Rune Gold `System` directory. Replace the previous copies when upgrading.
-3. Start Rune Gold. In the multiplayer host menu, select one of the four **PaydorBots** game types and choose a map.
+1. Close **Rune Gold**. [Download the ZIP](https://github.com/Paydor/rune-paydorbots/releases/download/v0.1.0/PaydorBots-v0.1.0.zip) and open it.
+2. Open the **System** folder inside the ZIP.
+3. Copy **`PaydorBots.u`** and **`PaydorBots.int`** into your game's **System** folder, next to `Rune.exe`. If you're updating, replace both files.
 
-All bot classes are in `PaydorBots.u`. When upgrading from an earlier PaydorBots build, you can remove its former `PaydorRB.u` and `PaydorH.u` files. PaydorBots runs alongside a separate RuneBots v2b installation and supports maps with authored RuneBots paths.
+That's it. Rune Gold Remastered works too. You don't need to install RuneBots separately.
 
-## Control the bots
+## Play your first match
 
-Open Rune's console during a PaydorBots match.
+1. Start Rune Gold and open **Multiplayer → Server**.
+2. On the **Match** tab, set **Game Type** to **PaydorBots Deathmatch**. Choose **DM-Ruins** under **Map Name**.
+3. Open **Settings**, choose **Novice** under **Base Skill** and click **Start Practice Session**.
 
-| Console command | Action |
+Up to **five bots** join automatically. You can leave **Minimum Players** at zero.
+
+| 1. Pick a game type and map | 2. Pick a skill level and start |
 | --- | --- |
-| `mutate paydorbots status` | Show the bot count and fill quota |
-| `mutate paydorbots add` | Add one bot |
-| `mutate paydorbots remove` | Remove one bot |
-| `mutate paydorbots removeall` | Remove all bots and pause automatic filling |
-| `mutate paydorbots quota 8` | Fill up to eight total participants, including humans |
-| `mutate paydorbots fill` | Resume filling to the saved quota |
-| `mutate paydorbots debug on` | Log routes, blocked approaches, learned crossings and Headball decisions for the current map |
-| `mutate paydorbots debug off` | Turn that logging off |
+| [![Match showing PaydorBots Deathmatch and DM-Ruins](docs/images/match.jpg)](docs/images/match.jpg) | [![Settings showing Novice and Start Practice Session](docs/images/settings.jpg)](docs/images/settings.jpg) |
 
-If people join, bots make room so the total stays near the fill quota. One server slot stays open for a join. Setting a quota also turns automatic filling back on. Adding or removing one bot adjusts the current match. The saved automatic fill setting applies again on the next map.
+## Pick a game
 
-## Dedicated server
+Choose the game type with **PaydorBots** in its name. All four screenshots are from live bot matches.
 
-From the game's `System` directory, start UCC with a PaydorBots game class:
+| Deathmatch · `DM-Hildir` | Team Deathmatch · `DM-Team_ships` |
+| --- | --- |
+| ![Two bots fighting in the halls of Hildir](docs/images/deathmatch.jpg) | ![Red and blue bots fighting on a Viking ship](docs/images/team-deathmatch.jpg) |
+| Everyone fights everyone. Bots come back after each defeat. | Pick a side. Bots balance the teams and flank opponents. |
+| **Arena · `AR-Theatre`** | **Headball · `HB-Agora`** |
+| ![Two armed bots duelling in the arena](docs/images/arena.jpg) | ![Red and blue bots meeting in Agora](docs/images/headball.jpg) |
+| Choose your weapons and wait for your duel. Bots gear up and join the queue too. | Hit your team's ready switch. Bots carry heads, protect the carrier and defend the goal. |
+
+## Prefer three opponents?
+
+In a solo Deathmatch, press **Tab**, type the following command and press **Enter**.
 
 ```text
-UCC.exe server DM-Ruins?game=PaydorBots.PaydorDeathMatch -lanplay
+mutate paydorbots quota 4
 ```
 
-| Mode | Game class |
+That's **you + three bots**. The game remembers this number. Use `mutate paydorbots quota 6` to restore the default. PaydorBots keeps one slot open, so a four-player match needs at least five slots.
+
+<details>
+<summary>More commands and quick fixes</summary>
+
+| What you want | What to type |
 | --- | --- |
-| Deathmatch | `PaydorBots.PaydorDeathMatch` |
-| Team Deathmatch | `PaydorBots.PaydorTeamGame` |
-| Arena | `PaydorBots.PaydorArena` |
-| Headball | `PaydorBots.PaydorHeadBall` |
+| Check the player count | `mutate paydorbots status` |
+| Add one bot | `mutate paydorbots add` |
+| Remove one bot | `mutate paydorbots remove` |
+| Remove all bots and stop filling | `mutate paydorbots removeall` |
+| Resume automatic filling | `mutate paydorbots fill` |
 
-Use a compatible map for the game type. Arena maps typically start with `AR-`, and Headball maps with `HB-`.
+**Can't find the game types?** Check that both files are right next to `Rune.exe`. If you see `System/System`, move them up one folder and restart Rune.
 
-For network games, add this line to the existing `[Engine.GameEngine]` section of the server INI. Replace the old `ServerPackages=PaydorRB` and `ServerPackages=PaydorH` entries when upgrading. Joining players can download the package through Rune or install the same PaydorBots ZIP locally.
+**No bots?** Check that you chose a PaydorBots game type. Enter `mutate paydorbots quota 6`. The **Minimum Players** field doesn't control PaydorBots.
 
-```ini
-ServerPackages=PaydorBots
-```
+**Playing on a server?** Only a logged-in admin can use these commands there. See the [server and configuration guide](docs/guide.md) for admin access, custom names, logging and building from source.
 
-To set a startup quota, create `System/PaydorBots.ini` with these settings:
-
-```ini
-[PaydorBots.PaydorBotControl]
-Quota=8
-AutoFill=True
-BotNames[0]=Example
-BotNames[1]=Another Bot
-FemaleBotNames[0]=Astrid
-```
-
-Each roster accepts up to 64 entries, starting at index zero. PaydorBots chooses an unused name at random. A bot with a female character model first draws from `FemaleBotNames`. When the matching roster runs out of names, PaydorBots uses the general roster, built-in names and a numbered name if needed.
-
-Set `DebugNavigation=True` in the same section to enable the logs automatically on each map. Logging is off by default.
-
-For live changes, set `AdminPassword` under `[Engine.GameInfo]` in the server INI. Join the server, enter `adminlogin YOUR_PASSWORD` in the game console, and use the same `mutate paydorbots` commands listed above. Enter `adminlogout` when you finish. In Headball, a team with human players still signals readiness using its usual switch. An all-bot team that cannot reach its switch signals readiness after 55 seconds.
-
-You can also use Rune's engine console if your server administration tool exposes it. For example, `set PaydorBots.PaydorBotControl PendingCommand add` adds one bot. The same field accepts `remove`, `removeall`, `fill`, `status`, `quota 8`, `debug on` and `debug off`. The server consumes each command once and writes the result to its log.
-
-## Build from source
-
-With Python 3 and a Rune Gold installation, run the following commands to rebuild the bot package and assemble a ZIP.
-
-```text
-python3 tools/build.py /path/to/Rune
-python3 tools/package-release.py out/PaydorBots.zip
-```
-
-On Linux add `--launcher wine` to the build command. UCC compiles the UnrealScript sources in `PaydorBots/Classes` into `System/PaydorBots.u`. Before publishing a release, rebuild and commit that package. Create the version tag and manually run the **Release ZIP** workflow for it.
-
-PaydorBots adapts the UnrealScript in RuneBots v2b and its HOVBots module. The original readme and attribution are included.
+</details>
 
 ## Credits
 
-- **Paydor**, developer of PaydorBots. [www.hamm-software.com](https://www.hamm-software.com/)
-- **Atif “eagleAR” Riaz**, author of RuneBots v2b and its HOVBots module, whose game classes and bot AI form the basis of PaydorBots. [RuneBots](https://www.moddb.com/mods/rune-bots)
-- **Zodiak**, testing and suggestions for RuneBots v2b, as credited in the original readme.
-- **Human Head Studios**, for Rune and Halls of Valhalla.
-- **Blade_Sword**, for making the original RuneBots v2b archive available on ModDB.
+[Paydor](https://www.hamm-software.com/) built PaydorBots on [RuneBots v2b and HOVBots](https://www.moddb.com/mods/rune-bots) by **Atif “eagleAR” Riaz**. Thanks to **Zodiak** for testing and suggestions, **Blade_Sword** for sharing the original archive and **Human Head Studios** for Rune and Halls of Valhalla.
+
+[Original RuneBots readme](RuneBots-v2b-Readme.txt) · [Source code](https://github.com/Paydor/rune-paydorbots)

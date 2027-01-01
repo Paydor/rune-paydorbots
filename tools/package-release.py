@@ -5,7 +5,20 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGES = ("System/PaydorBots.u",)
-FILES = PACKAGES + ("System/PaydorBots.int", "README.md", "RuneBots-v2b-Readme.txt")
+FILES = PACKAGES + (
+    "System/PaydorBots.int",
+    "README.md",
+    "README.de.md",
+    "RuneBots-v2b-Readme.txt",
+    "docs/guide.md",
+    "docs/images/lineup.jpg",
+    "docs/images/match.jpg",
+    "docs/images/settings.jpg",
+    "docs/images/deathmatch.jpg",
+    "docs/images/team-deathmatch.jpg",
+    "docs/images/arena.jpg",
+    "docs/images/headball.jpg",
+)
 
 
 def package(output):
