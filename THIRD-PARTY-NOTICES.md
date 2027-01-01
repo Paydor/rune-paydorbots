@@ -12,7 +12,7 @@ This Source Code Form is subject to the terms of the Mozilla Public
 License, v. 2.0. If a copy of the MPL was not distributed with this
 file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-The [v0.1.0 source archive](https://github.com/Paydor/rune-paydorbots/archive/refs/tags/v0.1.0.zip) contains the source used to build `System/PaydorBots.u`. See the [build instructions](docs/guide.md#build-from-source).
+The [v0.1.0 source archive](https://github.com/HammSoftware/rune-paydorbots/archive/refs/tags/v0.1.0.zip) contains the source used to build `System/PaydorBots.u`. See the [build instructions](docs/guide.md#build-from-source).
 
 ## RuneBots v2b and HOVBots
 

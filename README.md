@@ -2,7 +2,7 @@
 
 Developed by [Hamm Software](https://www.hamm-software.com).
 
-**[Download PaydorBots v0.1.0](https://github.com/Paydor/rune-paydorbots/releases/download/v0.1.0/PaydorBots-v0.1.0.zip)** · [Server setup](docs/guide.md#dedicated-server)
+**[Download PaydorBots v0.1.0](https://github.com/HammSoftware/rune-paydorbots/releases/download/v0.1.0/PaydorBots-v0.1.0.zip)** · [Server setup](docs/guide.md#dedicated-server)
 
 Play Rune Gold multiplayer maps on your own or with friends. Bots join as opponents and teammates. When a friend joins, a bot makes room.
 
@@ -12,7 +12,7 @@ Play Rune Gold multiplayer maps on your own or with friends. Bots join as oppone
 
 ## Install two files
 
-1. Close **Rune Gold**. [Download the ZIP](https://github.com/Paydor/rune-paydorbots/releases/download/v0.1.0/PaydorBots-v0.1.0.zip) and open it.
+1. Close **Rune Gold**. [Download the ZIP](https://github.com/HammSoftware/rune-paydorbots/releases/download/v0.1.0/PaydorBots-v0.1.0.zip) and open it.
 2. Open the **System** folder inside the ZIP.
 3. Copy **`PaydorBots.u`** and **`PaydorBots.int`** into your game's **System** folder, next to `Rune.exe`. If you're updating, replace both files.
 
@@ -79,6 +79,6 @@ That's **you + three bots**. The game remembers this number. Use `mutate paydorb
 
 ## License and source code
 
-Paydor's original code and changes are available under the [Mozilla Public License 2.0](LICENSE). See the [third-party notices](THIRD-PARTY-NOTICES.md) for RuneBots, HOVBots and game content.
+The original code and changes made for PaydorBots are available under the [Mozilla Public License 2.0](LICENSE). See the [third-party notices](THIRD-PARTY-NOTICES.md) for RuneBots, HOVBots and game content.
 
-[Browse the source for v0.1.0](https://github.com/Paydor/rune-paydorbots/tree/v0.1.0) · [Download the source](https://github.com/Paydor/rune-paydorbots/archive/refs/tags/v0.1.0.zip)
+[Browse the source for v0.1.0](https://github.com/HammSoftware/rune-paydorbots/tree/v0.1.0) · [Download the source](https://github.com/HammSoftware/rune-paydorbots/archive/refs/tags/v0.1.0.zip)

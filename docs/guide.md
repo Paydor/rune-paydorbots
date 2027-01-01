@@ -73,7 +73,7 @@ Replace both PaydorBots files in `System`. All bot classes now ship in `PaydorBo
 
 ## Build from source
 
-Use Python 3 and a Rune Gold installation. Run these commands from the [source repository](https://github.com/Paydor/rune-paydorbots) root, replacing the example path with your game folder.
+Use Python 3 and a Rune Gold installation. Run these commands from the [source repository](https://github.com/HammSoftware/rune-paydorbots) root, replacing the example path with your game folder.
 
 ```text
 python3 tools/build.py "/path/to/Rune Gold"
